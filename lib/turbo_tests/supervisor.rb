@@ -467,7 +467,7 @@ module TurboTests
 
     def dispatch(slot)
       return unless slot.state == :ready
-      return shutdown(slot) if @stopping || @aborted || @scheduler.nil?
+      return shutdown(slot) if @stopping || @aborted
 
       job = @scheduler.next_job(slot.id)
       return shutdown(slot) unless job
@@ -516,7 +516,7 @@ module TurboTests
       return unless job && row[:job_id] == job.id
 
       duration = row[:duration].to_f
-      @scheduler.report(job, duration) if @scheduler
+      @scheduler.report(job, duration)
       @exit_codes << row[:exit_code].to_i unless row[:exit_code].nil?
       @unknown_example_ids.concat(Array(row[:unknown_example_ids]).map(&:to_s))
       record_runtimes(job, duration, slot.times)
@@ -548,7 +548,7 @@ module TurboTests
       return if @stopping
 
       @stopping = true
-      @scheduler.cancel if @scheduler
+      @scheduler.cancel
       @slots.each do |slot|
         case slot.state
         when :ready
@@ -630,7 +630,7 @@ module TurboTests
     def first_interrupt
       forward = @pool.own_process_groups?
       @stopping = true
-      @scheduler.cancel if @scheduler
+      @scheduler.cancel
       @pool.signal_preloader("INT") if forward && fork_pool?
       @slots.each do |slot|
         case slot.state
@@ -650,7 +650,7 @@ module TurboTests
     def kill_all(signal)
       @killing_all = true
       @stopping = true
-      @scheduler.cancel if @scheduler
+      @scheduler.cancel
       @pool.signal_all(signal)
       @slots.each do |slot|
         next if slot.reaped?
@@ -697,7 +697,7 @@ module TurboTests
         command_job_finished(slot, info)
       elsif slot.job
         report_crash(slot, info, slot.job.files)
-        @scheduler.report(slot.job, 0.0) if @scheduler
+        @scheduler.report(slot.job, 0.0)
         slot.job = nil
       elsif [:shutting_down, :killing].include?(slot.state) || @killing_all || slot.error
         nil
@@ -720,7 +720,7 @@ module TurboTests
     def command_job_finished(slot, info)
       job = slot.job
       duration = monotonic - (slot.started_at || monotonic)
-      @scheduler.report(job, duration) if @scheduler
+      @scheduler.report(job, duration)
       @exit_codes << info.exitstatus.to_i unless info.exitstatus.nil?
       record_runtimes(job, duration, slot.times)
       slot.job = nil
@@ -880,7 +880,7 @@ module TurboTests
 
     def launch_commands
       @slots.each do |slot|
-        job = @scheduler && !@stopping ? @scheduler.next_job(slot.id) : nil
+        job = @stopping ? nil : @scheduler.next_job(slot.id)
         next unless job
 
         begin
@@ -942,7 +942,7 @@ module TurboTests
     # ---- end of run -------------------------------------------------------
 
     def warn_unrun_jobs
-      return unless @scheduler && @scheduler.pending? && !@stopping && !@aborted
+      return unless @scheduler.pending? && !@stopping && !@aborted
 
       @err.puts "turbo_tests: #{@scheduler.size} job(s) were not run: no worker was left"
       @exit_codes << 1
@@ -992,7 +992,7 @@ module TurboTests
       flush_output
       @out.flush if @out.respond_to?(:flush)
       details = ["pool=#{@pool.name}", "workers=#{@slots.size}"]
-      details << "scheduler=#{@scheduler.mode}" if @scheduler
+      details << "scheduler=#{@scheduler.mode}"
       details << "own_process_groups=#{@pool.own_process_groups?}"
       @err.puts "turbo_tests: #{details.join(" ")}"
       if @probe_row
