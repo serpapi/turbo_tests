@@ -77,9 +77,9 @@ module TurboTests
     end
 
     def configure_reporter(reporter)
-      reporter.run_options = @options.tags if reporter.respond_to?(:run_options=)
-      reporter.profile_examples = @options.profile if @options.profile && reporter.respond_to?(:profile_examples=)
-      reporter.fail_fast = @options.fail_fast if @options.fail_fast && reporter.respond_to?(:fail_fast=)
+      reporter.run_options = @options.tags
+      reporter.profile_examples = @options.profile if @options.profile
+      reporter.fail_fast = @options.fail_fast if @options.fail_fast
     end
 
     # The parent's seed is shared by every worker (TURBO_TESTS_SEED) and only
@@ -190,7 +190,7 @@ module TurboTests
 
     def expected_example_count(scheduler)
       custom = @options.formatters.any? { |formatter| !BUILT_IN_FORMATTERS.include?(formatter[:name].to_s) }
-      return nil unless custom && Reporter.respond_to?(:count_examples)
+      return nil unless custom
 
       Reporter.count_examples(scheduler.files, @job_args)
     end
@@ -199,8 +199,7 @@ module TurboTests
       info = {workers: 0, pool: @pool_name.to_s, files: scheduler.entries_count, test_env_numbers: [], tags: @options.tags,
               example_count: 0}
       reporter.report(info) { nil }
-      success = reporter.respond_to?(:success?) ? reporter.success? : reporter.failed_examples.empty?
-      success ? 0 : 1
+      reporter.success? ? 0 : 1
     end
 
     def save_runtimes(runtimes)

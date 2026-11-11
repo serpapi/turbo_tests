@@ -425,10 +425,8 @@ module TurboTests
       return if @config_row
 
       @config_row = row
-      if @reporter.respond_to?(:config)
-        @reporter.config(row)
-      end
-      @reporter.fail_fast = fail_fast_limit if @reporter.respond_to?(:fail_fast=) && fail_fast_limit
+      @reporter.config(row)
+      @reporter.fail_fast = fail_fast_limit if fail_fast_limit
     end
 
     def env_number_known(row)
@@ -738,37 +736,14 @@ module TurboTests
 
       slot.crashed = true
       status ||= info.exitstatus.nil? && info.termsig.nil? ? "unknown" : info.to_s
-      if @reporter.respond_to?(:worker_crashed)
-        @reporter.worker_crashed(slot.id, files, status)
-      else
-        @err.puts "Worker #{slot.id} exited with status #{status} before finishing. Files: #{files.join(" ")}"
-      end
+      @reporter.worker_crashed(slot.id, files, status)
     end
 
     def report_hung(slot)
       return if slot.crashed
 
       slot.crashed = true
-      timeout = exit_timeout
-      if @reporter.respond_to?(:worker_hung)
-        reporter_call(:worker_hung, slot.id, slot.files, slot.diagnostics, timeout)
-      else
-        @err.puts "Worker #{slot.id} did not exit #{format("%g", timeout.to_f)}s after finishing RSpec; killed. Files: #{slot.files.join(" ")}"
-        @err.puts slot.diagnostics if slot.diagnostics
-      end
-    end
-
-    def reporter_call(name, *args)
-      method = @reporter.method(name)
-      arity = method.arity
-      args = args.first(arity) if arity >= 0
-      if arity < 0
-        required = -arity - 1
-        optional = method.parameters.count { |type, _| type == :opt }
-        rest = method.parameters.any? { |type, _| type == :rest }
-        args = args.first(required + optional) unless rest
-      end
-      method.call(*args)
+      @reporter.worker_hung(slot.id, slot.files, slot.diagnostics, exit_timeout)
     end
 
     def preloader_exited(info)
@@ -982,7 +957,7 @@ module TurboTests
       return 130 if @interrupts > 0
       return 143 if @terminated
 
-      failed = reporter_failed? ||
+      failed = !@reporter.success? ||
         @exit_codes.any? { |code| code != 0 } ||
         @slots.any? { |slot| slot.hung || slot.crashed } ||
         @aborted || @interrupts > 0 ||
@@ -992,19 +967,13 @@ module TurboTests
       [@exit_codes.max || 0, 1].max
     end
 
-    def reporter_failed?
-      return !@reporter.success? if @reporter.respond_to?(:success?)
-
-      !@reporter.failed_examples.empty?
-    end
-
     def no_examples_failure?
       @config_row && @config_row[:fail_if_no_examples] && @total_examples.zero?
     end
 
     def finish
-      if @options.print_failed_group && @reporter.respond_to?(:worker_files=)
-        @reporter.print_failed_group = true if @reporter.respond_to?(:print_failed_group=)
+      if @options.print_failed_group
+        @reporter.print_failed_group = true
         files = {}
         @slots.each { |slot| files[slot.id] = slot.files unless slot.files.empty? }
         @reporter.worker_files = files
