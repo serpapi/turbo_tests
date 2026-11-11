@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "etc"
+
 module TurboTests
   # Everything a run needs to know, built by the CLI (or from the v2 hash API).
   class Options
@@ -75,6 +77,14 @@ module TurboTests
         end
       end
       options
+    end
+
+    # PARALLEL_TEST_PROCESSORS when it is a positive integer, else the CPU count.
+    def self.default_workers
+      from_env = ENV["PARALLEL_TEST_PROCESSORS"].to_s
+      return from_env.to_i if from_env =~ /\A\s*\d+\s*\z/ && from_env.to_i > 0
+
+      Etc.nprocessors
     end
 
     def seed_forced?

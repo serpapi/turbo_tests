@@ -2,7 +2,6 @@
 
 require "optparse"
 require "shellwords"
-require "etc"
 
 module TurboTests
   class CLI
@@ -45,7 +44,7 @@ module TurboTests
       options.files = argv + passthrough[:files]
       options.rspec_args = parallel_opts_args(passthrough[:args]) + passthrough[:args]
       options.rspec_args.concat(Shellwords.split(options.test_options)) if options.test_options
-      options.workers ||= default_workers
+      options.workers ||= Options.default_workers
       finalize_formatters(options)
       options
     end
@@ -246,13 +245,6 @@ module TurboTests
 
       file = PARALLEL_OPTS_FILES.detect { |f| File.file?(f) }
       file ? ["--options", file] : []
-    end
-
-    def default_workers
-      from_env = ENV["PARALLEL_TEST_PROCESSORS"].to_s
-      return from_env.to_i if from_env =~ /\A\s*\d+\s*\z/ && from_env.to_i > 0
-
-      Etc.nprocessors
     end
 
     def finalize_formatters(options)

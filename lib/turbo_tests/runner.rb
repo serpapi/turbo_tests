@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "json"
-require "etc"
 
 module TurboTests
   # Glue: Files -> RuntimeLog -> Scheduler -> Pool -> Supervisor -> exit status.
@@ -20,7 +19,7 @@ module TurboTests
       @out = out
       @err = err
       @options.start_time ||= RSpec::Core::Time.now
-      @options.workers ||= default_workers
+      @options.workers ||= Options.default_workers
       @options.formatters = [{name: "progress", outputs: ["-"]}] if @options.formatters.nil? || @options.formatters.empty?
     end
 
@@ -68,13 +67,6 @@ module TurboTests
     end
 
     private
-
-    def default_workers
-      from_env = ENV["PARALLEL_TEST_PROCESSORS"].to_s
-      return from_env.to_i if from_env =~ /\A\s*\d+\s*\z/ && from_env.to_i > 0
-
-      Etc.nprocessors
-    end
 
     def configure_reporter(reporter)
       reporter.run_options = @options.tags
