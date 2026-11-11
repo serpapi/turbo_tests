@@ -254,7 +254,7 @@ module TurboTests
 
     attr_reader :examples, :failed_examples, :pending_examples, :messages, :load_time,
                 :errors_outside_of_examples_count, :worker_errors, :seed
-    attr_writer :load_time
+    attr_writer :load_time, :fail_fast
     attr_accessor :print_failed_group, :worker_files
 
     def initialize(start_time, seed, seed_used, out: $stdout, err: $stderr)
@@ -322,10 +322,6 @@ module TurboTests
     # `--profile[=N]` given to the turbo_tests CLI: true or an Integer.
     def profile_examples=(value)
       @profile_examples = value == true ? 10 : value
-    end
-
-    def fail_fast=(value)
-      @fail_fast = value
     end
 
     # Borrowed from RSpec::Core::Reporter

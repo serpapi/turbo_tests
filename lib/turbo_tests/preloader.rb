@@ -54,7 +54,7 @@ module TurboTests
       Worker.apply_seed(seed, initial_seed)
       write(Worker.config_row(silence))
 
-      first = env.key?("TURBO_TESTS_FIRST_ENV_NUMBER") ? env["TURBO_TESTS_FIRST_ENV_NUMBER"] : nil
+      first = env["TURBO_TESTS_FIRST_ENV_NUMBER"]
       first = EnvNumber.probe if first.nil? || env["TURBO_TESTS_PROBE"] == "1"
       write(type: "env_number", value: first, probed: env["TURBO_TESTS_PROBE"] == "1")
 

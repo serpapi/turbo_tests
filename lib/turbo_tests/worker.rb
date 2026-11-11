@@ -145,7 +145,6 @@ module TurboTests
       @runner = nil
       @rows = nil
       @job_started = nil
-      @watchdog = nil
     end
 
     # The exit status of the process. A parent that went away (closed our
@@ -231,7 +230,7 @@ module TurboTests
           prepare(job)
           run_late_before_suite_hooks(job)
         end
-        @watchdog = Diagnostics.start_exit_watchdog(@exit_timeout, "worker #{@index} (pid #{Process.pid})")
+        Diagnostics.start_exit_watchdog(@exit_timeout, "worker #{@index} (pid #{Process.pid})")
         prepare_after_suite_reporting
       end
       return 0 unless RSpec.world.non_example_failure
