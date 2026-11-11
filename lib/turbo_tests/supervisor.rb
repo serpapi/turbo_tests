@@ -17,7 +17,7 @@ module TurboTests
     EXAMPLE_ROWS = %w[example_passed example_failed example_pending].freeze
 
     class Slot
-      attr_accessor :handle, :state, :job, :jobs, :exit_info, :reaped_at, :exit_row, :deadline, :deadline_kind,
+      attr_accessor :handle, :state, :job, :jobs, :exit_info, :deadline, :deadline_kind,
         :drain_deadline, :diagnostics, :error, :times, :rspec_closed, :hung, :crashed, :started_at, :counted
 
       def initialize(handle)
@@ -25,7 +25,6 @@ module TurboTests
         @state = :pending
         @jobs = []
         @times = Hash.new(0.0)
-        @exit_row = false
         @rspec_closed = false
         @hung = false
         @crashed = false
@@ -73,7 +72,6 @@ module TurboTests
       @runtimes = {}
       @unknown_example_ids = []
       @config_row = nil
-      @boot_errors = []
       @preloader_info = nil
       @preloader_settled = false
       @preloader_deadline = nil
@@ -89,7 +87,6 @@ module TurboTests
       @booted = false
       @finished = false
       @probe_row = nil
-      @preloader_kill_stage = nil
     end
 
     def exit_timeout
@@ -138,7 +135,7 @@ module TurboTests
     def run
       boot unless @booted
       @reporting = true
-      @pending_rows.each { |slot, row| deliver(slot, row) }
+      @pending_rows.each { |row| deliver(row) }
       @pending_rows.clear
       print_verbose
       if @aborted
@@ -392,7 +389,7 @@ module TurboTests
       when "job_finished"
         job_finished(slot, row)
       when "exit"
-        slot.exit_row = true
+        nil # the process exit itself is what counts
       when "close"
         slot.rspec_closed = true
         start_deadline(slot, :exit) if command_pool? && slot.state == :busy
@@ -409,13 +406,13 @@ module TurboTests
     def to_reporter(slot, row)
       row[:worker] = slot.id if slot && !row.key?(:worker)
       if @reporting
-        deliver(slot, row)
+        deliver(row)
       else
-        @pending_rows << [slot, row]
+        @pending_rows << row
       end
     end
 
-    def deliver(_slot, row)
+    def deliver(row)
       result = @reporter.handle(row)
       count_failure if result == :failure
       result
@@ -446,7 +443,6 @@ module TurboTests
 
     def boot_error(slot, row)
       slot.error = row if slot
-      @boot_errors << row
       unless row[:reported]
         text = row[:message].to_s
         unless text.start_with?("An error occurred")
@@ -692,7 +688,6 @@ module TurboTests
       return if slot.nil? || slot.reaped?
 
       slot.exit_info = info
-      slot.reaped_at = monotonic
       slot.deadline = nil
       @pool.kill_group(slot.handle.pgid, "TERM") if slot.handle.pgid
 
@@ -960,7 +955,7 @@ module TurboTests
       failed = !@reporter.success? ||
         @exit_codes.any? { |code| code != 0 } ||
         @slots.any? { |slot| slot.hung || slot.crashed } ||
-        @aborted || @interrupts > 0 ||
+        @aborted ||
         no_examples_failure?
       return 0 unless failed
 
