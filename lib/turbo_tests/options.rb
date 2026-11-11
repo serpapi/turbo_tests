@@ -3,8 +3,6 @@
 module TurboTests
   # Everything a run needs to know, built by the CLI (or from the v2 hash API).
   class Options
-    POOLS = [:auto, :fork, :spawn, :command].freeze
-    GROUP_BY = [:runtime, :filesize, :found].freeze
     DEFAULT_EXIT_TIMEOUT = 60.0
 
     attr_accessor :workers, :files, :rspec_args, :formatters, :requires, :tags, :seed, :order,
@@ -85,10 +83,6 @@ module TurboTests
 
     def random_order?
       !order.nil? && order.to_s.include?("rand")
-    end
-
-    def unbounded_exit?
-      exit_timeout.nil? || exit_timeout.to_f <= 0
     end
   end
 end

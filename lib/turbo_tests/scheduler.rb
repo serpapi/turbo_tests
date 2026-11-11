@@ -16,7 +16,7 @@ module TurboTests
 
     DEFAULT_WEIGHT = 1.0
 
-    attr_reader :mode, :groups_count, :weights
+    attr_reader :mode, :weights
 
     def initialize(files, runtimes, workers:, mode: :dynamic, groups: nil, only_group: [], chunk_seconds: 1.0, group_by: :runtime)
       @entries = files.map { |entry| Array(entry) }
@@ -29,7 +29,6 @@ module TurboTests
       @group_by = group_by || :runtime
       @next_id = 0
       @outstanding = {}
-      @durations = {}
       @weights = compute_weights
       @chunk_target = chunk_target
       @queue = build_queue
@@ -65,9 +64,8 @@ module TurboTests
       job
     end
 
-    def report(job, duration)
+    def report(job, _duration)
       @outstanding.delete(job.id)
-      @durations[job.id] = duration
     end
 
     def cancel
