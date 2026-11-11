@@ -21,10 +21,6 @@ module TurboTests
         ["rspec"]
       end
 
-      def dedicated_rows?
-        false
-      end
-
       # Workers start when the supervisor hands them their group.
       def start
         nil

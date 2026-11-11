@@ -71,10 +71,6 @@ module TurboTests
         @termsig = termsig
       end
 
-      def success?
-        exitstatus == 0 && termsig.nil?
-      end
-
       def to_s
         return exitstatus.to_s unless termsig
 
@@ -90,13 +86,6 @@ module TurboTests
     class Base
       attr_reader :workers, :options
       attr_accessor :first_env_number
-
-      # Contract entry point: builds and starts the pool.
-      def self.start(options, workers:, env_base:)
-        pool = new(options, workers: workers, env_base: env_base)
-        pool.start
-        pool
-      end
 
       def initialize(options, workers:, env_base:)
         @options = options
@@ -155,12 +144,6 @@ module TurboTests
         exited
       end
 
-      alias_method :poll_exits, :reap
-
-      def children?
-        !@children.empty?
-      end
-
       def signal(handle, signal)
         pid = handle.pid
         return false unless pid
@@ -178,10 +161,6 @@ module TurboTests
         true
       rescue Errno::ESRCH, Errno::EPERM, RangeError
         false
-      end
-
-      def kill(handle, signal)
-        signal(handle, signal)
       end
 
       def signal_all(signal)

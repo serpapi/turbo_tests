@@ -22,7 +22,6 @@ module TurboTests
         @control_io = nil
         @preloader_pid = nil
         @preloader_pgid = nil
-        @preloader_env = nil
       end
 
       def start
@@ -65,7 +64,6 @@ module TurboTests
         if RbConfig::CONFIG["host_os"] =~ /darwin/ && !ENV.key?("OBJC_DISABLE_INITIALIZE_FORK_SAFETY")
           env["OBJC_DISABLE_INITIALIZE_FORK_SAFETY"] = "YES"
         end
-        @preloader_env = env
 
         opts = {in: File::NULL, out: :out, err: :err}
         opts[:pgroup] = true if @own_groups
