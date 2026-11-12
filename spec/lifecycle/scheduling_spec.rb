@@ -73,6 +73,18 @@ RSpec.describe "scheduling, runtime log and run options" do
     expect(plain(result.stdout)).to include(%(TEST_ENV_NUMBER: "", 2))
   end
 
+  # OpenProject reads these lines from its CI log with /Process \d+: TEST_ENV_NUMBER=\d+ /.
+  LifecycleHelper::POOLS.each do |pool|
+    it "starts each --verbose worker line with that worker's TEST_ENV_NUMBER, as 2.x did (--pool #{pool})" do
+      result = turbo_tests("-n", "2", "--pool", pool, "--first-is-1", "--verbose", "--no-runtime-log", dir)
+      stderr = plain(result.stderr)
+
+      expect(result.exitstatus).to eq(0), result.to_s
+      expect(stderr).to match(/^Process 1: TEST_ENV_NUMBER=1 /)
+      expect(stderr).to match(/^Process 2: TEST_ENV_NUMBER=2 /)
+    end
+  end
+
   it "numbers the first worker 1 with --first-is-1" do
     result = turbo_tests("-n", "2", "--first-is-1", "--no-runtime-log", dir)
 

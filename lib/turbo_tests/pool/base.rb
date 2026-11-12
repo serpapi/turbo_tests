@@ -192,9 +192,13 @@ module TurboTests
 
       def verbose_lines
         @workers.select(&:command).map do |handle|
-          env = (handle.env || {}).select { |key, value| value && VERBOSE_ENV.include?(key) }
-          ["Process #{handle.id}:", env.map { |k, v| "#{k}=#{v}" }.join(" "), handle.command.join(" ")]
-            .reject(&:empty?).join(" ")
+          # TEST_ENV_NUMBER first, as in 2.x: CI scripts match on it. Forked
+          # workers share the preloader's environment, so the number comes
+          # from the worker, or from its slot while it is not forked yet.
+          env = (handle.env || {}).dup
+          env["TEST_ENV_NUMBER"] = handle.test_env_number || number_for(handle)
+          shown = VERBOSE_ENV.map { |key| "#{key}=#{env[key]}" if env[key] }.compact
+          ["Process #{handle.id}:", shown.join(" "), handle.command.join(" ")].reject(&:empty?).join(" ")
         end
       end
 
