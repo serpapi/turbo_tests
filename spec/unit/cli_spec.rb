@@ -62,6 +62,13 @@ RSpec.describe TurboTests::CLI do
     expect(options.rspec_args).to eq(["--tag", "focus", "-e", "two words"])
   end
 
+  it "forwards --failure-exit-code to rspec, where Guard puts it before the files" do
+    options = parse("--failure-exit-code", "2", "spec/a_spec.rb")
+
+    expect(options.rspec_args).to eq(["--failure-exit-code", "2"])
+    expect(options.files).to eq(["spec/a_spec.rb"])
+  end
+
   it "parses fail-fast with and without a count" do
     expect(parse("--fail-fast").fail_fast).to eq(1)
     expect(parse("--fail-fast=3").fail_fast).to eq(3)

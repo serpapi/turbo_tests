@@ -38,12 +38,14 @@ module TurboTests
       options = Options.new(start_time: RSpec::Core::Time.now)
       argv, passthrough = split_passthrough(@argv)
       argv.shift if argv.first == "rspec"
+      @forwarded = []
 
       parser(options).parse!(argv)
 
       options.files = argv + passthrough[:files]
       options.rspec_args = parallel_opts_args(passthrough[:args]) + passthrough[:args]
       options.rspec_args.concat(Shellwords.split(options.test_options)) if options.test_options
+      options.rspec_args.concat(@forwarded)
       options.workers ||= Options.default_workers
       finalize_formatters(options)
       options
@@ -222,6 +224,10 @@ module TurboTests
 
         opts.on("--test-options OPTIONS", "Extra rspec options as one string (parallel_rspec compatible)") do |test_options|
           options.test_options = test_options
+        end
+
+        opts.on("--failure-exit-code CODE", Integer, "Exit status when examples fail (rspec --failure-exit-code)") do |code|
+          @forwarded.push("--failure-exit-code", code.to_s)
         end
 
         opts.on("--no-rake-hooks", "Do not run turbo_tests:setup / turbo_tests:cleanup rake tasks") do
