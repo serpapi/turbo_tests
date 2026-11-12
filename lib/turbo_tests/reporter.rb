@@ -283,6 +283,7 @@ module TurboTests
       @zero_examples_message = nil
       @loaded_examples = 0
       @reported_seed = nil
+      @reported_seeds = []
       @workers_used_seed = false
       @deprecation_keys = Set.new
       @profile_rows = []
@@ -506,6 +507,9 @@ module TurboTests
       dump_profile unless mute_profile_output?
       delegate(:dump_summary, summary_notification)
       delegate(:seed, seed_notification(@reported_seed || @seed, @workers_used_seed))
+      if @reported_seeds.size > 1
+        @err.puts "turbo_tests: rspec processes used different seeds (#{@reported_seeds.join(", ")}); pass --seed N to give every process the same one"
+      end
       print_failed_groups
     ensure
       delegate(:close, RSpec::Core::Notifications::NullNotification)
@@ -758,6 +762,7 @@ module TurboTests
 
       @workers_used_seed = true
       @reported_seed = row[:seed] if @reported_seed.nil?
+      @reported_seeds |= [row[:seed]]
     end
 
     def seed_notification(seed, used)

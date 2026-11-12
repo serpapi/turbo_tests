@@ -20,6 +20,7 @@
 | `--test-options` is split as one shell string | `--test-options "--tag focus --format documentation"` appends RSpec options. | Prefer `-- --tag focus --format documentation` for new commands. |
 | Interrupted runs exit 130 | A single Ctrl-C lets workers finish their current example, prints the summary and exits `130`; a second Ctrl-C kills them. `SIGTERM` exits `143`. | None; CI wrappers can now tell an interrupted run from failing tests. |
 | Command pool needs `--groups` ≤ `-n` | `--pool command` (also selected by `RSPEC_EXECUTABLE`) runs one `rspec` per static group and refuses more groups than workers. | Use `--pool spawn --static` for more groups than workers. |
+| `--verbose` worker lines | Lines still start with `Process N: TEST_ENV_NUMBER=N`. The spec files and `--seed` appear in them only with `--pool command`; the other pools have no fixed file list per worker and share one seed, printed as `Randomized with seed`. In the command pool, random order set in `spec_helper.rb` gives every `rspec` process its own seed, and the run says so. | Pass `--seed N` to share one seed, and `--print-failed-group` to list the files of each failing worker. |
 | Programmatic API kept | `TurboTests::Runner.run(hash)` still accepts the v2 hash shape and maps it to options. | No change needed for supported keys. Unknown keys print a warning and are ignored. |
 
 ## Checklist for Rails apps
