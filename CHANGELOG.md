@@ -65,10 +65,10 @@ All notable changes to this project are documented here. The format follows
 ### Removed
 
 - Removed the `parallel_tests` runtime dependency.
-- Declined #19 (DRb instead of pipes): DRb is synchronous RPC with a server thread per process and `Marshal.load` of peer data, it does nothing for a worker that will not exit, and `drb` is a bundled gem since Ruby 3.4; results stay JSON rows over pipes. Ractors, Marshal frames and threads are weighed in the README's "Alternatives considered".
+- Declined #19 (DRb instead of pipes): DRb is synchronous RPC with a server thread per process and `Marshal.load` of peer data, it does nothing for a worker that will not exit, and `drb` is a bundled gem since Ruby 3.4; results stay JSON rows over pipes. Ractors, Marshal frames and threads are weighed in `docs/design.md`.
 - Removed arbitrary formatter constant evaluation through unrestricted `Kernel.const_get`.
 
-Measurements: see the README's "How it works" section (`bin/benchmark`, `bin/leak_check`).
+Measurements: see `docs/benchmarks.md` (`bin/benchmark`, `bin/leak_check`).
 
 ## [2.2.6] - unreleased
 
