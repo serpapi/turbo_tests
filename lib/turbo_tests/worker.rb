@@ -220,12 +220,13 @@ module TurboTests
         @ran_before_suite_hooks = (before_suite_hooks || []).dup
         warn_unknown_hooks if before_suite_hooks.nil?
         job = first_job
-        loop do
+        # Not Kernel#loop: its frame shows in failure backtraces on rspec-core 3.10.
+        while job
           execute(job)
           report_gc_stat
           write_ready
           job = read_job
-          break unless job
+          next unless job
 
           prepare(job)
           run_late_before_suite_hooks(job)

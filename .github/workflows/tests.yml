@@ -42,6 +42,21 @@ jobs:
         timeout-minutes: 10
         run: bundle exec turbo_tests -n 4 spec
 
+  # The lowest rspec-core the gemspec allows, on a current Ruby.
+  rspec-floor:
+    runs-on: ubuntu-latest
+    env:
+      RSPEC_VERSION: '~> 3.10.0'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
+      - name: Run rspec on rspec-core 3.10
+        timeout-minutes: 10
+        run: bundle exec rspec
+
   alternative-rubies:
     runs-on: ubuntu-latest
     continue-on-error: true
