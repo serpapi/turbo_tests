@@ -13,18 +13,21 @@
 | Formatter lookup is restricted | `-f` accepts built-ins or formatter class constants loaded by `-r`. Expressions are rejected. | Add `-r formatter_gem` and use `-f FormatterClass`. |
 | `TEST_ENV_NUMBER` auto-detect | Banner prints `TEST_ENV_NUMBER: "", 2, 3` or `1, 2, 3`. Ambiguous ActiveRecord probes abort with instructions. | Pass `--first-is-1`, `--first-is-blank`, or set `PARALLEL_TEST_FIRST_IS_1=true`. |
 | Ruby floor moves from 2.7 (2.x) to 2.4 | The gemspec accepts 2.4–2.6 for parity with `turbo_tests2`. The CI matrix is configured to run them on Linux and the syntax gate parses `lib/` and `bin/` with the 2.4 grammar; runtime compatibility there is unverified until that matrix has run. | Nothing to restore; 2.x required 2.7. |
-| `parallel_tests` runtime dependency removed | `ParallelTests` constants are not loaded by turbo_tests. | Add `parallel_tests` to your Gemfile if app/test code references `ParallelTests` directly. Prefer replacing those references with env vars or rake hooks. |
+| `parallel_tests` runtime dependency removed | `ParallelTests` constants are not loaded by turbo_tests, and the `rake parallel:*` tasks are gone from apps that had `parallel_tests` only through turbo_tests. | Add `parallel_tests` to your Gemfile if you run `rake parallel:create` and friends, or if app/test code references `ParallelTests` directly. |
+| Parallel option files are read | `.rspec_parallel`, `spec/parallel_spec.opts` or `spec/spec.opts`, when one exists, is passed to RSpec as `--options`, which replaces the project `.rspec`. 2.x ignored these files. | Pass `-- --options .rspec`, or copy what you need from `.rspec` into the parallel file. |
+| Spec files load when their job starts | In the fork and spawn pools a worker loads a file just before running it, after the examples of earlier files have run. A suite that needs every file loaded before the first example runs (a `require` at the top of one spec file that another file's examples rely on) can fail. | Move the `require` to `spec_helper.rb`, or pass `--pool command`, which loads a whole group first as 2.x did. |
 | `-r` runs in the parent | Required files load before formatter lookup and before the run starts. | Require spec-only files after `--` through RSpec options when they should load in workers. |
 | `--test-options` is split as one shell string | `--test-options "--tag focus --format documentation"` appends RSpec options. | Prefer `-- --tag focus --format documentation` for new commands. |
 | Interrupted runs exit 130 | A single Ctrl-C lets workers finish their current example, prints the summary and exits `130`; a second Ctrl-C kills them. `SIGTERM` exits `143`. | None; CI wrappers can now tell an interrupted run from failing tests. |
 | Command pool needs `--groups` ≤ `-n` | `--pool command` (also selected by `RSPEC_EXECUTABLE`) runs one `rspec` per static group and refuses more groups than workers. | Use `--pool spawn --static` for more groups than workers. |
-| Programmatic API kept | `TurboTests::Runner.run(hash)` still accepts the v2 hash shape and maps it to options. | No change needed for supported keys. Unknown keys now raise `ArgumentError`. |
+| Programmatic API kept | `TurboTests::Runner.run(hash)` still accepts the v2 hash shape and maps it to options. | No change needed for supported keys. Unknown keys print a warning and are ignored. |
 
 ## Checklist for Rails apps
 
 - Add `.turbo_tests.rb` when the app opens connections, clients, or thread pools before fork.
 - Pick a database naming convention: blank first (`test`, `test2`) or one-based (`test1`, `test2`).
-- Provision with `bundle exec rake parallel:create` or `PARALLEL_TEST_FIRST_IS_1=true bundle exec rake parallel:create`.
+- Provision with `bundle exec rake parallel:create` or `PARALLEL_TEST_FIRST_IS_1=true bundle exec rake parallel:create`. These tasks come from `parallel_tests`, which 3.0 no longer installs: add it to your Gemfile.
+- If the app picks its database or another per-worker setting from `TEST_ENV_NUMBER` while it boots (a constant such as Sequel's `DB`), pass `--pool spawn`. The fork pool boots the app once, with the first worker's number, and only re-establishes ActiveRecord connections after the fork.
 - Pass `--first-is-blank` or `--first-is-1` in CI if auto-detect cannot safely connect.
 - For SimpleCov in fork pool, use `SimpleCov.at_fork` when available.
 - For SimpleCov in spawn/command pools, set `SimpleCov.command_name` per worker and collate in `turbo_tests:cleanup`.

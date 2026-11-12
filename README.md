@@ -137,6 +137,7 @@ Options:
         --next-failure              rspec --next-failure: --only-failures --fail-fast --order defined
     -v, --verbose                   More output
         --test-options OPTIONS      Extra rspec options as one string (parallel_rspec compatible)
+        --failure-exit-code CODE    Exit status when examples fail (rspec --failure-exit-code)
         --no-rake-hooks             Do not run turbo_tests:setup / turbo_tests:cleanup rake tasks
         --version                   Print version
     -h, --help                      Show this help
@@ -308,6 +309,8 @@ or:
 TEST_ENV_NUMBER: 1, 2, 3, 4
 ```
 
+The `parallel:*` tasks below come from the `parallel_tests` gem; add it to your Gemfile, turbo_tests no longer installs it.
+
 Provision blank-first databases:
 
 ```bash
@@ -322,7 +325,7 @@ PARALLEL_TEST_FIRST_IS_1=true bundle exec rake parallel:create
 bundle exec turbo_tests --first-is-1
 ```
 
-Project hooks can wrap the run:
+Project hooks can wrap the run. They need the `rake` gem in the bundle; without it they are skipped with a one-line warning:
 
 ```ruby
 # Rakefile

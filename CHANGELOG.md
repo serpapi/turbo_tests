@@ -10,10 +10,10 @@ All notable changes to this project are documented here. The format follows
 - Added native `--pattern`, `--exclude-pattern`, and `--group-by runtime|filesize|found`, adopting ideas from #41 by inkstak; closes #77.
 - Added `--only-group` and `--groups` static shard selection; closes #2.
 - Added `--default-path`; closes #13.
-- Added RSpec passthrough after `--` and `--test-options`; closes #14.
+- Added RSpec passthrough after `--` and `--test-options`, and `--failure-exit-code`; refs #14.
 - Added `--only-failures` and `--next-failure` support; closes #43. The status file (`config.example_status_persistence_file_path`) is written once per run by the parent with rspec's merge semantics, instead of by every worker after every file: rspec rewrites the whole file under an exclusive lock, so per-file writes were quadratic in the number of recorded examples and serialised the workers on the lock (1.1 s per write at 127k recorded examples on a 1,645-file Rails suite).
-- Added `turbo_tests:setup` and `turbo_tests:cleanup` rake hooks from #82 by G-Rath; closes #18.
-- Added database setup guidance and rake-hook replacement for `--create`, adopting the intent of #21 by tradiff; closes #18.
+- Added `turbo_tests:setup` and `turbo_tests:cleanup` rake hooks from #82 by G-Rath; refs #18.
+- Added database setup guidance and rake-hook replacement for `--create`, adopting the intent of #21 by tradiff; refs #18.
 - Added `--print-failed-group`, adopting #34 by mRudzki.
 - Added `--nice`, adopting #44 by Bo98.
 - Added `.rspec_parallel` / `spec/parallel_spec.opts` compatibility, adopting #45 by Bo98.
@@ -27,7 +27,7 @@ All notable changes to this project are documented here. The format follows
 - Added hand-curated changelog, superseding generated changelog work from #59 by gutoarraes; closes #11.
 - Added Ruby 3.4 CI coverage, adopting #79 by willnet.
 - Added CI compatibility work related to `parallel_tests` 5.x from #80 by marcrohloff for the 2.x line, while v3 removes the runtime dependency.
-- Added acknowledgement of the `turbo_tests2` fork and pboling's work; closes #83.
+- Added acknowledgement of the `turbo_tests2` fork and pboling's work; refs #83.
 
 ### Changed
 
@@ -36,7 +36,7 @@ All notable changes to this project are documented here. The format follows
 - Worker default changed from cold command processes to a fork preloader on MRI Unix.
 - Seed handling uses one parent-selected seed and prints it only when random ordering is used, adopting aprescott's seed work from #60/#63; closes #60.
 - Profile output is merged into one global top-N report; closes #39.
-- Deprecations and filtered-out/no-example messages are deduplicated in the parent; closes #58.
+- Deprecations and filtered-out/no-example messages are deduplicated in the parent; refs #58 (workers still start when the filters match nothing).
 - Formatter lookup now accepts built-ins or loaded formatter class constants only.
 - `--verbose` keeps per-worker command/env output and adds pool, scheduler, and probe decisions.
 - Ruby requirement is `>= 2.4` (2.x: `>= 2.7`), matching `turbo_tests2`; 2.4–2.6 are in the configured Linux CI matrix and the 2.4 syntax gate, with runtime compatibility unverified until that matrix has run.
