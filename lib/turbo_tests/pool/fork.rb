@@ -60,7 +60,8 @@ module TurboTests
         env["TURBO_TESTS_PROBE"] = @first_env_number.nil? ? "1" : nil
         env["TURBO_TESTS_PRELOAD"] = @options.preload
         env[Protocol::ROWS_FD_ENV] = nil
-        env[Protocol::PREFIX_ENV] = nil
+        # Rows go to the descriptor; the marker stays because suites test for it.
+        env[Protocol::PREFIX_ENV] = SecureRandom.uuid
         if RbConfig::CONFIG["host_os"] =~ /darwin/ && !ENV.key?("OBJC_DISABLE_INITIALIZE_FORK_SAFETY")
           env["OBJC_DISABLE_INITIALIZE_FORK_SAFETY"] = "YES"
         end

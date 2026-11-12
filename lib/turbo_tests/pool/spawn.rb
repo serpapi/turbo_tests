@@ -43,7 +43,7 @@ module TurboTests
         if dedicated_rows?
           rows_r, rows_w = pipe
           env[Protocol::ROWS_FD_ENV] = "3"
-          env[Protocol::PREFIX_ENV] = nil
+          env[Protocol::PREFIX_ENV] = SecureRandom.uuid
           opts[3] = rows_w
         else
           handle.prefix = SecureRandom.uuid
