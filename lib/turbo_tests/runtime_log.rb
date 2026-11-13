@@ -29,7 +29,7 @@ module TurboTests
       end
       [nil, {}]
     rescue SystemCallError, IOError => e
-      warn "turbo_tests: could not read runtime log: #{e.message}"
+      $stderr.puts "turbo_tests: could not read runtime log: #{e.message}"
       [nil, {}]
     end
 
@@ -82,7 +82,7 @@ module TurboTests
       rescue SystemCallError
         nil
       end
-      warn "turbo_tests: could not write runtime log #{path}: #{e.message}"
+      $stderr.puts "turbo_tests: could not write runtime log #{path}: #{e.message}"
       false
     end
 

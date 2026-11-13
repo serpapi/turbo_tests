@@ -33,6 +33,8 @@ module TurboTests
         env = worker_env(handle, number)
         env[Protocol::PREFIX_ENV] = handle.prefix
         env[Protocol::ROWS_FD_ENV] = nil
+        # A plain rspec process does not read it; only --seed on its command line counts.
+        env["TURBO_TESTS_SEED"] = nil
         env["RUBYOPT"] = ["-I#{LIB}", "-rturbo_tests/diagnostics", @env_base["RUBYOPT"]].compact.join(" ")
         env["TURBO_TESTS_EXIT_WATCHDOG"] = @env_base["TURBO_TESTS_EXIT_TIMEOUT"]
         command = Command.rspec_command + args + job.files

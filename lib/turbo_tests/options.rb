@@ -72,7 +72,7 @@ module TurboTests
           if options.respond_to?(setter)
             options.public_send(setter, value)
           else
-            warn "turbo_tests: ignoring unknown option #{key.inspect}"
+            $stderr.puts "turbo_tests: ignoring unknown option #{key.inspect}"
           end
         end
       end

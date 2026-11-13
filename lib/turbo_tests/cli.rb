@@ -15,8 +15,8 @@ module TurboTests
       options = begin
         parse
       rescue OptionParser::ParseError => e
-        warn "turbo_tests: #{e.message}"
-        warn "Run `turbo_tests --help` for usage."
+        $stderr.puts "turbo_tests: #{e.message}"
+        $stderr.puts "Run `turbo_tests --help` for usage."
         exit 1
       end
 
@@ -25,7 +25,7 @@ module TurboTests
       exitstatus = begin
         RakeHooks.new(options).around { TurboTests::Runner.run(options) }
       rescue TurboTests::Error => e
-        warn "turbo_tests: #{e.message}"
+        $stderr.puts "turbo_tests: #{e.message}"
         1
       end
 
@@ -282,12 +282,12 @@ module TurboTests
         begin
           invoke(SETUP)
         rescue SystemExit => e
-          warn "turbo_tests: #{SETUP} exited with status #{e.status}"
+          $stderr.puts "turbo_tests: #{SETUP} exited with status #{e.status}"
           return e.status.zero? ? 1 : e.status
         rescue Exception => e # rubocop:disable Lint/RescueException
           raise if e.is_a?(Interrupt)
 
-          warn "turbo_tests: #{SETUP} failed: #{e.class}: #{e.message}"
+          $stderr.puts "turbo_tests: #{SETUP} failed: #{e.class}: #{e.message}"
           return 1
         end
 
@@ -300,7 +300,7 @@ module TurboTests
         rescue Exception => e # rubocop:disable Lint/RescueException
           raise if e.is_a?(Interrupt)
 
-          warn "turbo_tests: #{CLEANUP} failed: #{e.class}: #{e.message}"
+          $stderr.puts "turbo_tests: #{CLEANUP} failed: #{e.class}: #{e.message}"
           status = [status, 1].max
         end
         status
@@ -386,7 +386,7 @@ module TurboTests
         return if @warned
 
         @warned = true
-        warn message
+        $stderr.puts message
       end
     end
   end

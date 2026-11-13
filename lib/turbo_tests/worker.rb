@@ -424,7 +424,7 @@ module TurboTests
 
       @ran_before_suite_hooks = hooks.dup
       if @verbose
-        warn "turbo_tests: worker #{@index} runs #{fresh.size} before(:suite) hook(s) registered while loading #{Array(job[:files]).join(" ")}"
+        $stderr.puts "turbo_tests: worker #{@index} runs #{fresh.size} before(:suite) hook(s) registered while loading #{Array(job[:files]).join(" ")}"
       end
       config = RSpec.configuration
       return unless config.respond_to?(:run_suite_hooks, true)
@@ -441,7 +441,7 @@ module TurboTests
       return if @warned_hooks
 
       @warned_hooks = true
-      warn "turbo_tests: cannot see RSpec's before(:suite) hooks (rspec-core #{RSpec::Core::Version::STRING}); " \
+      $stderr.puts "turbo_tests: cannot see RSpec's before(:suite) hooks (rspec-core #{RSpec::Core::Version::STRING}); " \
         "hooks registered by spec files loaded in later jobs will not run"
       nil
     end

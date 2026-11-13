@@ -16,4 +16,11 @@ RSpec.describe "example status file set in a late-loaded spec_helper (fixtures/l
       end
     end
   end
+
+  it "prints errors when Ruby warnings are off (RUBYOPT=-W0), as CI images set it" do
+    result = turbo_tests("--no-such-option", env: {"RUBYOPT" => "#{ENV["RUBYOPT"]} -W0".strip})
+
+    expect(result.exitstatus).to eq(1)
+    expect(plain(result.stderr)).to include("invalid option: --no-such-option")
+  end
 end
