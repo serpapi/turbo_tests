@@ -342,6 +342,8 @@ module TurboTests
       @start = time
       @load_time = (@start - @start_time).to_f
       @tags = Array(run[:tags]).map(&:to_s) if run.is_a?(Hash) && run.key?(:tags)
+      # Plain rspec processes print their own deprecations, as in 2.x.
+      @workers_print_deprecations = run.is_a?(Hash) && run[:pool].to_s == "command"
 
       expected_example_count = report_number_of_tests(run)
       announce_run_options
@@ -443,6 +445,8 @@ module TurboTests
     end
 
     def deprecation(data)
+      return nil if @workers_print_deprecations
+
       key = [data[:deprecated], data[:message], data[:call_site]]
       return nil if @deprecation_keys.include?(key)
 

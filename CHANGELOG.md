@@ -36,7 +36,7 @@ All notable changes to this project are documented here. The format follows
 - Worker default changed from cold command processes to a fork preloader on MRI Unix.
 - Seed handling uses one parent-selected seed and prints it only when random ordering is used, adopting aprescott's seed work from #60/#63; closes #60.
 - Profile output is merged into one global top-N report; closes #39.
-- Deprecations and filtered-out/no-example messages are deduplicated in the parent; refs #58 (workers still start when the filters match nothing).
+- Deprecations and filtered-out/no-example messages are deduplicated in the parent; refs #58 (workers still start when the filters match nothing). In the command pool every `rspec` process prints its own deprecations, as in 2.x.
 - Formatter lookup now accepts built-ins or loaded formatter class constants only.
 - `--verbose` keeps per-worker command/env output and adds pool, scheduler, and probe decisions.
 - Ruby requirement is `>= 2.4` (2.x: `>= 2.7`), matching `turbo_tests2`; 2.4–2.6 are in the configured Linux CI matrix and the 2.4 syntax gate, with runtime compatibility unverified until that matrix has run.

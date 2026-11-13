@@ -443,7 +443,7 @@ bundle exec turbo_tests --diagnose
 | When is the seed printed? | When any worker reports random ordering was used. Defined-order suites do not print seed text. |
 | Does `--seed` reproduce across workers? | Yes. One seed is shared through `TURBO_TESTS_SEED` and forwarded to RSpec when the user passes `--seed`. |
 | Is `--profile` per worker? | No. Worker profile rows are merged into one top-N report. |
-| Are deprecations repeated per worker? | No. Duplicate deprecations are replayed once in the parent. |
+| Are deprecations repeated per worker? | Not in the fork and spawn pools: duplicates are replayed once in the parent. In the command pool every `rspec` process prints its own, as in 2.x. |
 | Is "All examples were filtered out" repeated? | No. It is printed once. |
 | Does Windows work? | Use spawn or command pools. Fork is Unix-only. |
 | Does JRuby or TruffleRuby work? | Use spawn or command pools. Their CI legs are non-gating until green. |

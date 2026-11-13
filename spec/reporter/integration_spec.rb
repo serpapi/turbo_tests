@@ -93,13 +93,21 @@ RSpec.describe "turbo_tests reporter output", :integration do
     expect(output).to include("\nProfile second\n  sleeps 0.05\n  sleeps 0.08\n  sleeps 0.90\n")
   end
 
-  it "prints each deprecation once and one deprecation summary" do
-    result = turbo_tests("deprecations", "-n", "2")
+  it "prints each deprecation once and one deprecation summary in a persistent pool" do
+    result = turbo_tests("deprecations", "-n", "2", "--pool", pool)
 
     expect(result.status.exitstatus).to eq(0)
     expect(result.stderr.scan("foo is deprecated. Use bar instead. Called from").size).to eq(1)
     expect(result.stderr.scan("Deprecation Warnings:").size).to eq(1)
     expect(plain(result.stdout).scan(/^1 deprecation warning total$/).size).to eq(1)
+  end
+
+  it "leaves deprecations to the rspec processes in the command pool, as 2.x did" do
+    result = turbo_tests("deprecations", "-n", "2", "--pool", "command")
+
+    expect(result.status.exitstatus).to eq(0)
+    expect(result.stderr.scan("foo is deprecated. Use bar instead. Called from").size).to eq(2)
+    expect(result.stderr.scan("Deprecation Warnings:").size).to eq(2)
   end
 
   it "announces run options and an all-filtered-out run once, like rspec" do
