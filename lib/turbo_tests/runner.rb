@@ -39,7 +39,8 @@ module TurboTests
       return run_without_workers(reporter, scheduler) if workers < 1
 
       pool = Pool.class_for(@pool_name).new(@options, workers: workers, env_base: env_base)
-      pool.first_env_number = EnvNumber.forced(@options.first_is_1) || (@pool_name == :command ? "" : nil)
+      # The command pool cannot probe the application: it numbers from 1, as 2.x did.
+      pool.first_env_number = EnvNumber.forced(@options.first_is_1) || (@pool_name == :command ? "1" : nil)
       supervisor = Supervisor.new(pool, scheduler, reporter, @options, job_args: @job_args, out: @out, err: @err)
       begin
         supervisor.boot(wait_for_config: @options.only_failures && @pool_name != :command)

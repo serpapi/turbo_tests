@@ -92,6 +92,15 @@ RSpec.describe "scheduling, runtime log and run options" do
     expect(plain(result.stdout)).to include("TEST_ENV_NUMBER: 1, 2")
   end
 
+  it "numbers command-pool workers from 1, as 2.x did, unless told to start blank" do
+    result = turbo_tests("-n", "2", "--pool", "command", "--no-runtime-log", dir)
+    blank = turbo_tests("-n", "2", "--pool", "command", "--first-is-blank", "--no-runtime-log", dir)
+
+    expect(result.exitstatus).to eq(0), result.to_s
+    expect(plain(result.stdout)).to include("TEST_ENV_NUMBER: 1, 2")
+    expect(plain(blank.stdout)).to include(%(TEST_ENV_NUMBER: "", 2))
+  end
+
   it "keeps the 2.x programmatic API (TurboTests::Runner.run with a hash)" do
     script = <<~RUBY
       require "turbo_tests"

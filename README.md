@@ -291,7 +291,7 @@ Worker 1 is chosen once per run:
 | Rails + ActiveRecord auto-detect finds the `1` database | `1` |
 | Rails + ActiveRecord auto-detect finds only the blank database | blank |
 | no Rails + ActiveRecord probe | blank |
-| command pool | blank unless forced |
+| command pool (it cannot probe the application) | `1`, as in 2.x, unless `--first-is-blank` |
 
 Workers 2..N get `2`, `3`, ...
 
