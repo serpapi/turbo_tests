@@ -1,9 +1,8 @@
 require "bundler/setup"
 require "turbo_tests"
 
-# When this suite itself runs under `turbo_tests --pool command` (CI's
-# command-pool job), RSPEC_EXECUTABLE would also flip every nested run the
-# specs start to the command pool; each spec picks its own pool.
+# When this suite itself runs with RSPEC_EXECUTABLE set (CI's command-pool
+# job), every nested command-pool run the specs start would use it too.
 ENV.delete("RSPEC_EXECUTABLE")
 
 RSpec.configure do |config|

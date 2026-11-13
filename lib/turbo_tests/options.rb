@@ -34,7 +34,7 @@ module TurboTests
       @first_is_1 = nil
       @nice = false
       @preload = nil
-      @pool = :auto
+      @pool = :command
       @static = false
       @exit_timeout = DEFAULT_EXIT_TIMEOUT
       @diagnose = false

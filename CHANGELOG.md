@@ -20,9 +20,9 @@ All notable changes to this project are documented here. The format follows
 - Added process interrupt handling in the new supervisor, adopting #46 by Bo98.
 - Added custom formatter support, including Fuubar counts from #51 by inkstak and JUnit-compatible fake examples from #78 by phoffer; closes #23.
 - Added richer JSON rows for formatter compatibility, including ideas from tines.
-- Added `--pool auto|fork|spawn|command`, with fork preloading on MRI Unix and spawn/command fallbacks for Windows, JRuby, and TruffleRuby.
+- Added `--pool command|fork|spawn`. The default, `command`, is the 2.x model: one `rspec` process per static group. `fork` (MRI on Unix) preloads the application once and forks workers; `spawn` keeps long-lived workers on any platform. Both pull files from a dynamic per-file queue ordered by recorded runtime.
 - Added bounded shutdown diagnostics with worker thread dumps, parent diagnostics, and nonzero exit for hung workers.
-- Added `TEST_ENV_NUMBER` auto-detection plus `--first-is-1` and `--first-is-blank`; closes #12.
+- Added `TEST_ENV_NUMBER` auto-detection in the fork and spawn pools, plus `--first-is-1` and `--first-is-blank`; closes #12. The command pool numbers from 1, as 2.x did.
 - Added SimpleCov fork support and spawn/command collation recipes; closes #24.
 - Added hand-curated changelog, superseding generated changelog work from #59 by gutoarraes; closes #11.
 - Added Ruby 3.4 CI coverage, adopting #79 by willnet.
@@ -32,9 +32,7 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - Runtime logs are read whenever present and recorded by default, adopting fixes independently seen in OpenProject, crohr, and ruby-core; closes #27.
-- Scheduler default changed from static groups to a dynamic per-file queue ordered by recorded runtime.
-- Worker default changed from cold command processes to a fork preloader on MRI Unix.
-- Seed handling uses one parent-selected seed and prints it only when random ordering is used, adopting aprescott's seed work from #60/#63; closes #60.
+- Seed handling uses one parent-selected seed (in the command pool: with `--seed`, or random order set in `.rspec`) and prints it only when random ordering is used, adopting aprescott's seed work from #60/#63; closes #60.
 - Profile output is merged into one global top-N report; closes #39.
 - Deprecations and filtered-out/no-example messages are deduplicated in the parent; refs #58 (workers still start when the filters match nothing). In the command pool every `rspec` process prints its own deprecations, as in 2.x.
 - Formatter lookup now accepts built-ins or loaded formatter class constants only.

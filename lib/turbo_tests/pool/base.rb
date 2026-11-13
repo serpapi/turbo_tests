@@ -32,11 +32,7 @@ module TurboTests
     end
 
     def self.resolve(options)
-      pool = (options.pool || :auto).to_sym
-      return pool unless pool == :auto
-      return :command if ENV["RSPEC_EXECUTABLE"] && !ENV["RSPEC_EXECUTABLE"].strip.empty?
-
-      fork_supported? ? :fork : :spawn
+      (options.pool || :command).to_sym
     end
 
     def self.class_for(name)

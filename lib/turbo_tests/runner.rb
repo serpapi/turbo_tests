@@ -28,6 +28,9 @@ module TurboTests
       entries = Files.resolve(@options)
       @seed = pick_seed(rspec_options)
       @pool_name = Pool.resolve(@options)
+      if @options.preload && @pool_name != :fork
+        @err.puts "turbo_tests: --preload is ignored by the #{@pool_name} pool; it applies to --pool fork"
+      end
       @job_args = job_args(rspec_options)
 
       reporter = Reporter.from_config(@options.formatters, @options.start_time, @seed, @options.seed_forced?)
@@ -144,8 +147,8 @@ module TurboTests
     def validate_only_group
       groups = @options.groups || @options.workers
       if @pool_name == :command && @options.groups && @options.only_group.empty? && @options.groups > @options.workers.to_i
-        raise Error, "--pool command runs one rspec process per group and cannot run #{@options.groups} groups " \
-                     "on #{@options.workers} workers; use --groups #{@options.workers} or another pool"
+        raise Error, "the command pool runs one rspec process per group and cannot run #{@options.groups} groups " \
+                     "on #{@options.workers} workers; use --groups #{@options.workers}, --pool fork or --pool spawn"
       end
       return if @options.only_group.empty?
 

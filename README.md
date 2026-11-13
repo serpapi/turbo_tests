@@ -15,19 +15,19 @@
 </p>
 
 ```console
-$ bundle exec turbo_tests -n 4 spec/reporter spec/cli_spec.rb spec/unit/scheduler_spec.rb
-3 workers (fork) for 3 spec files
-TEST_ENV_NUMBER: "", 2, 3
-.......................................
+$ bundle exec turbo_tests -n 4 spec/reporter spec/unit/cli_spec.rb spec/unit/scheduler_spec.rb
+3 workers (command) for 3 spec files
+TEST_ENV_NUMBER: 1, 2, 3
+.........................................................
 
-Finished in 10.71 seconds (files took 0.19991 seconds to load)
-39 examples, 0 failures
+Finished in 9.94 seconds (files took 0.05973 seconds to load)
+57 examples, 0 failures
 ```
 
 Dots arrive as examples finish, failures are printed once with their rerun commands, and the summary is one summary. A worker that finishes RSpec but cannot exit is killed after `--exit-timeout` and fails the run instead of hanging it.
 
 - **Zero-config swap.** `turbo_tests` takes the arguments `rspec`, `parallel_rspec` and `flatware rspec` take; `.rspec`, `SPEC_OPTS`, `--pattern`, `--only-failures` and formatters keep working. Details in [Swap in](#swap-in).
-- **Preload once, fork workers.** `spec_helper` loads once; workers pull files from a queue ordered by recorded runtime, longest first. `--pool spawn` and `--pool command` cover Windows, JRuby and `RSPEC_EXECUTABLE` setups. Details in [How it works](#how-it-works).
+- **One `rspec` process per worker by default.** Each worker runs its group of files in a plain `rspec` process, as 2.x did, so a suite that passes under `rspec` needs no changes. `--pool fork` is the faster opt-in: `spec_helper` loads once and forked workers pull files from a queue ordered by recorded runtime. Details in [Pools](#pools).
 - **One runtime dependency.** `rspec-core >= 3.10` on Ruby `>= 2.4`; `parallel_tests` is not required.
 - **Bounded shutdown.** A worker that will not exit gets a thread dump, `TERM`, then `KILL`, and the run exits `1` naming the worker and its files. Details in [When a worker will not exit](#when-a-worker-will-not-exit).
 
@@ -96,7 +96,7 @@ bundle exec turbo_tests -- --format documentation -- spec/models/user_spec.rb
 v3 option set:
 
 ```text
-Run RSpec in parallel workers, giving each ENV['TEST_ENV_NUMBER'] ('', '2', '3', ...).
+Run RSpec in parallel workers, giving each ENV['TEST_ENV_NUMBER'] ('1', '2', '3', ...).
 
 Reports test results incrementally. Source code of `turbo_tests` gem is based on Discourse and RubyGems work in this area (see README file of the source repository).
 
@@ -106,41 +106,41 @@ Usage: turbo_tests [options] [files or directories] [-- rspec options [-- files]
   turbo_tests spec/bar spec/baz/xxx_spec.rb
 
 Options:
-    -n, -w, --workers N             How many workers to use, default: PARALLEL_TEST_PROCESSORS or available CPUs
-    -r, --require PATH              Require a file in the parent process (e.g. a custom formatter).
-    -f, --format FORMATTER          Choose a formatter. Available formatters: progress (p), documentation (d). Default: progress
-    -o, --out FILE                  Write output to a file instead of $stdout
-    -t, --tag TAG                   Run examples with the specified tag.
-        --seed SEED                 Seed for rspec (forces random order, as in rspec)
-        --order TYPE                Forwarded to rspec: defined, rand[:SEED], random[:SEED], recently-modified
-        --fail-fast=[N]             Stop dispatching and interrupt workers after N failures (default 1)
-        --pattern PATTERN           Load files matching pattern (rspec --pattern)
-        --exclude-pattern PATTERN   Skip files matching pattern (rspec --exclude-pattern)
-        --default-path PATH         Directory used when no files are given (rspec --default-path)
-        --group-by TYPE             Weights for scheduling: runtime (default), filesize, found
-        --only-group LIST           Split files into static groups and run only these (1-based, e.g. 2,3)
-        --groups N                  Number of static groups (default: number of workers)
-        --runtime-log FILE          Location of previously recorded test runtimes
-        --no-runtime-log            Do not record runtimes after the run
-        --record-runtime            Record runtimes after the run (default)
-        --first-is-1                First worker gets TEST_ENV_NUMBER=1 (default: auto-detect)
-        --first-is-blank            First worker gets TEST_ENV_NUMBER='' (default: auto-detect)
-        --nice                      Run workers with lower CPU priority
-        --preload FILE              File the fork preloader requires before forking (default: .rspec --require files)
-        --pool TYPE                 Worker pool: auto (default), fork, spawn, command
-        --static                    Split files into one static group per worker (2.x scheduling)
-        --exit-timeout SECONDS      Kill workers that do not exit SECONDS after finishing (default 60, 0 = wait forever)
-        --diagnose                  Collect extra diagnostics (perf/bpftrace when available) for hung workers
-        --print-failed-group        Print a command that reruns the files of failed jobs
-        --profile=[N]               Show the N slowest examples and groups (default 10)
-        --only-failures             Run only examples that failed last time (rspec --only-failures)
-        --next-failure              rspec --next-failure: --only-failures --fail-fast --order defined
-    -v, --verbose                   More output
-        --test-options OPTIONS      Extra rspec options as one string (parallel_rspec compatible)
-        --failure-exit-code CODE    Exit status when examples fail (rspec --failure-exit-code)
-        --no-rake-hooks             Do not run turbo_tests:setup / turbo_tests:cleanup rake tasks
-        --version                   Print version
-    -h, --help                      Show this help
+    -n, -w, --workers N              How many workers to use, default: PARALLEL_TEST_PROCESSORS or available CPUs
+    -r, --require PATH               Require a file in the parent process (e.g. a custom formatter).
+    -f, --format FORMATTER           Choose a formatter: progress (p), documentation (d), or a formatter class loaded with -r. Default: progress
+    -o, --out FILE                   Write output to a file instead of $stdout
+    -t, --tag TAG                    Run examples with the specified tag.
+        --seed SEED                  Seed for rspec (forces random order, as in rspec)
+        --order TYPE                 Forwarded to rspec: defined, rand[:SEED], random[:SEED], recently-modified
+        --fail-fast=[N]              Stop dispatching and interrupt workers after N failures (default 1)
+        --pattern PATTERN            Load files matching pattern (rspec --pattern)
+        --exclude-pattern PATTERN    Skip files matching pattern (rspec --exclude-pattern)
+        --default-path PATH          Directory used when no files are given (rspec --default-path)
+        --group-by TYPE              Weights for scheduling: runtime (default), filesize, found
+        --only-group LIST            Split files into static groups and run only these (1-based, e.g. 2,3)
+        --groups N                   Number of static groups (default: number of workers)
+        --runtime-log FILE           Location of previously recorded test runtimes
+        --no-runtime-log             Do not record runtimes after the run
+        --record-runtime             Record runtimes after the run (default)
+        --first-is-1                 First worker gets TEST_ENV_NUMBER=1 (default; --pool fork and spawn auto-detect)
+        --first-is-blank             First worker gets TEST_ENV_NUMBER=''
+        --nice                       Run workers with lower CPU priority
+        --preload FILE               With --pool fork: file the preloader requires before forking (default: .rspec --require files)
+        --pool TYPE                  Worker pool: command (default), fork, spawn
+        --static                     With --pool fork or spawn: one static group per worker (the command pool always does)
+        --exit-timeout SECONDS       Kill workers that do not exit SECONDS after finishing (default 60, 0 = wait forever)
+        --diagnose                   Collect extra diagnostics (perf/bpftrace when available) for hung workers
+        --print-failed-group         Print the files run by each worker that had a failure
+        --profile=[N]                Show the N slowest examples and groups (default 10)
+        --only-failures              Run only examples that failed last time (rspec --only-failures)
+        --next-failure               rspec --next-failure: --only-failures --fail-fast --order defined
+    -v, --verbose                    More output
+        --test-options OPTIONS       Extra rspec options as one string (parallel_rspec compatible)
+        --failure-exit-code CODE     Exit status when examples fail (rspec --failure-exit-code)
+        --no-rake-hooks              Do not run turbo_tests:setup / turbo_tests:cleanup rake tasks
+        --version                    Print version
+    -h, --help                       Show this help
 ```
 
 ## Swap in
@@ -194,7 +194,7 @@ bundle exec rake parallel:create
 bundle exec turbo_tests --first-is-blank
 ```
 
-`TEST_ENV_NUMBER` is auto-detected for Rails + ActiveRecord when possible. The banner prints the chosen values.
+The command pool numbers workers from 1 unless `--first-is-blank` is given. With `--pool fork` or `--pool spawn`, `TEST_ENV_NUMBER` is auto-detected for Rails + ActiveRecord when possible. The banner prints the chosen values.
 
 ### From `flatware`
 
@@ -205,7 +205,7 @@ bundle exec flatware rspec -w 8 spec -- --tag focus
 bundle exec turbo_tests rspec -w 8 spec -- --tag focus
 ```
 
-Hook mapping:
+Hook mapping, for `--pool fork`:
 
 ```ruby
 # .turbo_tests.rb
@@ -228,26 +228,41 @@ Differences:
 ```text
 parent CLI
   -> file discovery
-  -> scheduler: dynamic per-file queue, largest runtime first
-  -> pool: fork preloader on MRI Unix, spawn elsewhere, command for v2-style rspec commands
+  -> scheduler: static groups (command pool) or a dynamic per-file queue, largest runtime first
+  -> pool: command (default), fork or spawn
   -> workers emit JSON rows over pipes
   -> supervisor tracks booting/ready/busy/shutdown/exited
   -> reporter replays one RSpec-looking stream
 ```
 
+### Pools
+
+| Pool | What runs | Use it when |
+|---|---|---|
+| `command` (default) | One `rspec` process per static group of files (`RSPEC_EXECUTABLE`, else `bundle exec rspec`). The 2.x model: every process boots the application itself and loads its whole group before the first example. | Always safe to start with. Nothing in the application has to know about turbo_tests. |
+| `fork` | One preloader boots the application once and forks the workers; workers pull files from a shared queue. MRI on Unix only. | The suite is fork-safe and boot time matters. Read [Hooks](#hooks) first. |
+| `spawn` | Long-lived workers, each booting the application itself, pulling files from the shared queue. Works on Windows, JRuby and TruffleRuby. | You want the dynamic queue without fork. |
+
+Two things differ in the fork and spawn pools and can break a suite that passes in the command pool:
+
+- A worker loads a spec file just before running it, after the examples of earlier files have run. A suite that needs every file loaded before the first example (a `require` at the top of one spec file that another file relies on) can fail.
+- The fork pool boots the application once, with the first worker's `TEST_ENV_NUMBER`. Only ActiveRecord is reconnected after the fork; anything else that reads the number at boot (a Sequel `DB` constant, a Redis URL, an upload directory) is shared until an `after_fork` hook repoints it.
+
+If a run differs between pools, compare `--pool spawn` and `--pool fork` against the default: a failure in both points at load order, a failure only under fork at boot-time state.
+
 Runtime logs are always read when present and recorded after runs unless `--no-runtime-log` is set. The log format is `path:seconds` and is compatible with `parallel_tests`.
 
-`config.example_status_persistence_file_path` (the file behind `--only-failures`) is written once per run, by the parent; `--pool command` workers write it themselves. The reason is in [docs/design.md](docs/design.md#example-status-file).
+`config.example_status_persistence_file_path` (the file behind `--only-failures`) is written by each `rspec` process in the command pool, as `rspec` does, and once per run by the parent in the fork and spawn pools. The reason is in [docs/design.md](docs/design.md#example-status-file).
 
 Shutdown is bounded. After RSpec finishes, a worker that will not exit gets a `SIGUSR1` thread dump, diagnostics, `TERM`, then `KILL`; the run exits nonzero.
 
-Exit status is `0` only when examples pass and no worker hangs, crashes, or reports an error outside examples. Otherwise it is the maximum RSpec worker status or `1`. A run stopped by Ctrl-C exits `130` (a second Ctrl-C kills the workers immediately), one stopped by `SIGTERM` exits `143`. `--pool command` runs one `rspec` process per static group, so it needs `--groups` ≤ `-n` (the default).
+Exit status is `0` only when examples pass and no worker hangs, crashes, or reports an error outside examples. Otherwise it is the maximum RSpec worker status or `1`. A run stopped by Ctrl-C exits `130` (a second Ctrl-C kills the workers immediately), one stopped by `SIGTERM` exits `143`. The command pool runs one `rspec` process per static group, so it needs `--groups` ≤ `-n` (the default).
 
 The alternatives that were weighed (DRb, Marshal frames, Ractors, threads) are in [docs/design.md](docs/design.md). Measurements are in [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Hooks
 
-Create `.turbo_tests.rb` in the project root:
+Hooks belong to `--pool fork`; the command pool does not load this file. Create `.turbo_tests.rb` in the project root:
 
 ```ruby
 TurboTests.configure do |config|
@@ -264,11 +279,10 @@ end
 
 Defaults cover common Rails + ActiveRecord and SimpleCov fork cases. In the fork pool, SimpleCov uses `SimpleCov.at_fork.call(worker_number)` when available. macOS gets `OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES` and `PGGSSENCMODE=disable` for the preloader unless already set; without the second, a PostgreSQL connection that a forked worker opens over TCP can crash in libpq's GSSAPI lookup (seen on one Sequel application; Unix-socket connections do not negotiate GSSAPI).
 
-Use escape hatches when a suite is not fork-safe:
+When a suite is not fork-safe, drop `--pool fork` (the default command pool) or keep the dynamic queue without fork:
 
 ```bash
 bundle exec turbo_tests --pool spawn
-bundle exec turbo_tests --pool command --static
 ```
 
 On macOS the fork pool sets `PGGSSENCMODE=disable` itself. On other systems, if `pg` crashes in forked workers, try:
@@ -288,25 +302,25 @@ Worker 1 is chosen once per run:
 | `--first-is-1` | `1` |
 | `PARALLEL_TEST_FIRST_IS_1=true` | `1` |
 | `--first-is-blank` | blank |
-| Rails + ActiveRecord auto-detect finds the `1` database | `1` |
-| Rails + ActiveRecord auto-detect finds only the blank database | blank |
-| no Rails + ActiveRecord probe | blank |
-| command pool (it cannot probe the application) | `1`, as in 2.x, unless `--first-is-blank` |
+| command pool (it cannot probe the application) | `1`, as in 2.x |
+| fork or spawn pool: Rails + ActiveRecord auto-detect finds the `1` database | `1` |
+| fork or spawn pool: auto-detect finds only the blank database | blank |
+| fork or spawn pool: no Rails + ActiveRecord to probe | blank |
 
 Workers 2..N get `2`, `3`, ...
 
 The banner shows the decision:
 
 ```text
-4 workers (fork) for 120 spec files
-TEST_ENV_NUMBER: "", 2, 3, 4
+4 workers (command) for 120 spec files
+TEST_ENV_NUMBER: 1, 2, 3, 4
 ```
 
 or:
 
 ```text
 4 workers (fork) for 120 spec files
-TEST_ENV_NUMBER: 1, 2, 3, 4
+TEST_ENV_NUMBER: "", 2, 3, 4
 ```
 
 The `parallel:*` tasks below come from the `parallel_tests` gem; add it to your Gemfile, turbo_tests no longer installs it.
@@ -441,12 +455,12 @@ bundle exec turbo_tests --diagnose
 | Question | Answer |
 |---|---|
 | When is the seed printed? | When any worker reports random ordering was used. Defined-order suites do not print seed text. |
-| Does `--seed` reproduce across workers? | Yes. One seed is shared through `TURBO_TESTS_SEED` and forwarded to RSpec when the user passes `--seed`. |
+| Does `--seed` reproduce across workers? | Yes. `--seed` is forwarded to every worker. Without it, the fork and spawn pools still share one seed; command-pool processes whose random order is set in `spec_helper.rb` each pick their own, and the run lists them. |
 | Is `--profile` per worker? | No. Worker profile rows are merged into one top-N report. |
 | Are deprecations repeated per worker? | Not in the fork and spawn pools: duplicates are replayed once in the parent. In the command pool every `rspec` process prints its own, as in 2.x. |
 | Is "All examples were filtered out" repeated? | No. It is printed once. |
-| Does Windows work? | Use spawn or command pools. Fork is Unix-only. |
-| Does JRuby or TruffleRuby work? | Use spawn or command pools. Their CI legs are non-gating until green. |
+| Does Windows work? | Yes, with the default command pool or `--pool spawn`. Fork is Unix-only. |
+| Does JRuby or TruffleRuby work? | With the default command pool or `--pool spawn`. Their CI legs are non-gating until green. |
 | What about `turbo_tests2`? | v3 acknowledges the [`turbo_tests2`](https://github.com/galtzo-floss/turbo_tests2) fork and adopts the community PR ideas listed in the changelog. |
 
 ## Development

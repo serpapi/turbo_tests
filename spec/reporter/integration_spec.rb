@@ -20,7 +20,8 @@ RSpec.describe "turbo_tests reporter output", :integration do
     ReporterHelpers.normalize_timing(ReporterHelpers.strip_ansi(text))
   end
 
-  # The persistent pool this platform runs by default (Windows has no fork).
+  # The persistent pool this platform has (Windows has no fork). Runs without
+  # --pool use the default, the command pool.
   def pool
     TurboTests::Pool.fork_supported? ? "fork" : "spawn"
   end
@@ -88,7 +89,7 @@ RSpec.describe "turbo_tests reporter output", :integration do
   it "keeps each top-level group together in documentation output while workers run concurrently" do
     output = plain(turbo_tests("profile", "-n", "2", "-f", "d").stdout)
 
-    expect(output).to start_with(%(2 workers (#{pool}) for 2 spec files\nTEST_ENV_NUMBER: "", 2\n\nProfile ))
+    expect(output).to start_with(%(2 workers (command) for 2 spec files\nTEST_ENV_NUMBER: 1, 2\n\nProfile ))
     expect(output).to include("\nProfile first\n  sleeps 0.02\n  sleeps 0.20\n  sleeps 0.35\n")
     expect(output).to include("\nProfile second\n  sleeps 0.05\n  sleeps 0.08\n  sleeps 0.90\n")
   end
@@ -103,11 +104,18 @@ RSpec.describe "turbo_tests reporter output", :integration do
   end
 
   it "leaves deprecations to the rspec processes in the command pool, as 2.x did" do
-    result = turbo_tests("deprecations", "-n", "2", "--pool", "command")
+    result = turbo_tests("deprecations", "-n", "2")
 
     expect(result.status.exitstatus).to eq(0)
     expect(result.stderr.scan("foo is deprecated. Use bar instead. Called from").size).to eq(2)
     expect(result.stderr.scan("Deprecation Warnings:").size).to eq(2)
+  end
+
+  it "says that --preload does nothing outside the fork pool" do
+    result = turbo_tests("no_examples", "-n", "2", "--preload", "spec/spec_helper.rb")
+
+    expect(result.status.exitstatus).to eq(0)
+    expect(result.stderr).to include("turbo_tests: --preload is ignored by the command pool; it applies to --pool fork")
   end
 
   it "announces run options and an all-filtered-out run once, like rspec" do
@@ -117,7 +125,7 @@ RSpec.describe "turbo_tests reporter output", :integration do
 
     expect(result.status.exitstatus).to eq(0)
     expect(plain(result.stdout)).to eq(
-      %(2 workers (#{pool}) for 2 spec files\nTEST_ENV_NUMBER: "", 2\n) +
+      %(2 workers (command) for 2 spec files\nTEST_ENV_NUMBER: 1, 2\n) +
       "Run options: include #{focus}\n\nAll examples were filtered out\n\n\n" \
       "Finished in N seconds (files took N seconds to load)\n0 examples, 0 failures\n\n"
     )
@@ -130,7 +138,7 @@ RSpec.describe "turbo_tests reporter output", :integration do
 
     expect(result.status.exitstatus).to eq(0)
     expect(plain(result.stdout)).to eq(
-      %(2 workers (#{pool}) for 2 spec files\nTEST_ENV_NUMBER: "", 2\n) +
+      %(2 workers (command) for 2 spec files\nTEST_ENV_NUMBER: 1, 2\n) +
       "No examples found.\n\n\nFinished in N seconds (files took N seconds to load)\n0 examples, 0 failures\n\n"
     )
     expect(without_banner(plain(result.stdout))).to eq(serial)

@@ -22,7 +22,8 @@ RSpec.describe TurboTests::CLI do
     expect(options.workers).to eq(Etc.nprocessors)
     expect(options.formatters).to eq([{name: "progress", outputs: ["-"]}])
     expect(options.files).to eq([])
-    expect(options.pool).to eq(:auto)
+    expect(options.pool).to eq(:command)
+    expect(TurboTests::Pool.resolve(options)).to eq(:command)
     expect(options.exit_timeout).to eq(60.0)
     expect(options.rake_hooks).to be(true)
     expect(options.record_runtime).to be_nil

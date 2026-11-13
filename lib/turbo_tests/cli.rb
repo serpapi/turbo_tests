@@ -69,7 +69,7 @@ module TurboTests
     def parser(options)
       OptionParser.new do |opts|
         opts.banner = <<~BANNER
-          Run RSpec in parallel workers, giving each ENV['TEST_ENV_NUMBER'] ('', '2', '3', ...).
+          Run RSpec in parallel workers, giving each ENV['TEST_ENV_NUMBER'] ('1', '2', '3', ...).
 
           Reports test results incrementally. Source code of `turbo_tests` gem is based on Discourse and RubyGems work in this area (see README file of the source repository).
 
@@ -160,11 +160,11 @@ module TurboTests
           options.record_runtime = true
         end
 
-        opts.on("--first-is-1", "First worker gets TEST_ENV_NUMBER=1 (default: auto-detect)") do
+        opts.on("--first-is-1", "First worker gets TEST_ENV_NUMBER=1 (default; --pool fork and spawn auto-detect)") do
           options.first_is_1 = true
         end
 
-        opts.on("--first-is-blank", "First worker gets TEST_ENV_NUMBER='' (default: auto-detect)") do
+        opts.on("--first-is-blank", "First worker gets TEST_ENV_NUMBER=''") do
           options.first_is_1 = false
         end
 
@@ -172,15 +172,15 @@ module TurboTests
           options.nice = true
         end
 
-        opts.on("--preload FILE", "File the fork preloader requires before forking (default: .rspec --require files)") do |file|
+        opts.on("--preload FILE", "With --pool fork: file the preloader requires before forking (default: .rspec --require files)") do |file|
           options.preload = file
         end
 
-        opts.on("--pool TYPE", [:auto, :fork, :spawn, :command], "Worker pool: auto (default), fork, spawn, command") do |pool|
+        opts.on("--pool TYPE", [:command, :fork, :spawn], "Worker pool: command (default), fork, spawn") do |pool|
           options.pool = pool
         end
 
-        opts.on("--static", "Split files into one static group per worker (2.x scheduling)") do
+        opts.on("--static", "With --pool fork or spawn: one static group per worker (the command pool always does)") do
           options.static = true
         end
 

@@ -41,6 +41,10 @@ jobs:
       - name: Dogfood turbo_tests
         timeout-minutes: 10
         run: bundle exec turbo_tests -n 4 spec
+      # The default is the command pool; the persistent pools are opt-in.
+      - name: Dogfood the persistent pool
+        timeout-minutes: 10
+        run: bundle exec turbo_tests --pool ${{ runner.os == 'Windows' && 'spawn' || 'fork' }} -n 4 spec
 
   # The lowest rspec-core the gemspec allows, on a current Ruby.
   rspec-floor:
@@ -106,7 +110,7 @@ jobs:
         timeout-minutes: 10
         env:
           SIMPLECOV: '1'
-        run: bundle exec turbo_tests -n 2 spec
+        run: bundle exec turbo_tests --pool fork -n 2 spec
 
   command-pool:
     runs-on: ubuntu-latest
@@ -120,7 +124,7 @@ jobs:
         timeout-minutes: 10
         env:
           RSPEC_EXECUTABLE: bundle exec rspec
-        run: bundle exec turbo_tests --pool command -n 4 spec
+        run: bundle exec turbo_tests -n 4 spec
 
   perf:
     runs-on: ubuntu-latest
