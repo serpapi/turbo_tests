@@ -90,22 +90,35 @@ module TurboTests
       paths = @entries.map { |entry| Files.path_of(entry.first) }
       case @group_by
       when :filesize
-        paths.map do |path|
-          begin
-            File.size(path).to_f
-          rescue SystemCallError
-            0.0
-          end
-        end
+        file_sizes(paths)
       when :found
         paths.map { DEFAULT_WEIGHT }
       else
         known = paths.map { |path| @runtimes[path] }
         values = known.compact
-        fallback = values.empty? ? DEFAULT_WEIGHT : values.inject(0.0) { |sum, v| sum + v } / values.size
         @known_runtime = known.map { |v| !v.nil? }
+        return unknown_weights(paths) if values.empty?
+
+        fallback = values.inject(0.0) { |sum, v| sum + v } / values.size
         known.map { |v| v.nil? ? fallback : v.to_f }
       end
+    end
+
+    def file_sizes(paths)
+      paths.map do |path|
+        begin
+          File.size(path).to_f
+        rescue SystemCallError
+          0.0
+        end
+      end
+    end
+
+    # Nothing recorded yet: static groups are split by file size, as 2.x
+    # (parallel_tests) did on a fresh checkout.
+    def unknown_weights(paths)
+      sizes = @mode == :static ? file_sizes(paths) : []
+      sizes.any? { |size| size > 0 } ? sizes : paths.map { DEFAULT_WEIGHT }
     end
 
     def build_queue

@@ -97,6 +97,14 @@ RSpec.describe TurboTests::Scheduler do
   end
 
   describe "static mode (LPT)" do
+    it "splits by file size when no runtime is recorded at all, as 2.x did" do
+      sizes = {"s1" => 10, "l" => 1000, "s2" => 10, "s3" => 10}
+      allow(File).to receive(:size) { |path| sizes.fetch(path) }
+      scheduler = described_class.new(entries("s1", "l", "s2", "s3"), {}, workers: 2, mode: :static)
+
+      expect(scheduler.static_groups).to eq([["l"], ["s1", "s2", "s3"]])
+    end
+
     let(:runtimes) { {"a" => 7.0, "b" => 6.0, "c" => 5.0, "d" => 4.0, "e" => 3.0, "f" => 2.0, "g" => 2.0} }
     let(:files) { entries("g", "f", "e", "d", "c", "b", "a") }
 
