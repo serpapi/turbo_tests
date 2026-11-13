@@ -382,7 +382,7 @@ namespace :turbo_tests do
 end
 ```
 
-Fork pool: a single merged report falls out of the preloader/fork setup when `SimpleCov.at_fork` is available. On one application (Sequel, branch coverage, 16 workers) a forked worker did not exit from SimpleCov's `at_exit` and was killed after `--exit-timeout`; the cause is not known. If that happens, measure coverage in the default pool.
+Fork pool: the preloader starts SimpleCov once, every forked worker stores its own result through `SimpleCov.at_fork` under a command name of its own, and the preloader writes the merged report after its workers have exited. With SimpleCov 1.x and `PARALLEL_TEST_GROUPS` set, the preloader used to wait for results that never came until `parallel_wait_timeout`; the default hooks now tell SimpleCov that only the preloader reports. Checked on a fixture with SimpleCov 1.3.1 and 1.3.2, not yet on an application.
 
 ## CI sharding
 

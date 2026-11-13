@@ -61,7 +61,8 @@ module TurboTests
 
     # Close every connection the preloader opened so no socket is shared
     # between processes.
-    def self.default_before_fork(active_record: self.active_record)
+    def self.default_before_fork(active_record: self.active_record, simplecov: simplecov_module)
+      simplecov_before_fork(simplecov)
       return unless active_record
 
       base = active_record::Base
@@ -82,7 +83,11 @@ module TurboTests
     end
 
     def self.default_after_fork(worker_number, rails: self.rails, active_record: self.active_record, simplecov: simplecov_module)
-      if simplecov && simplecov.respond_to?(:running) && simplecov.running && simplecov.respond_to?(:at_fork)
+      if simplecov_running?(simplecov)
+        # One result per worker: the name is memoised before the fork.
+        if simplecov.respond_to?(:command_name)
+          simplecov.command_name "#{simplecov.command_name} (turbo_tests worker #{worker_number})"
+        end
         simplecov.at_fork.call(worker_number)
       end
       reestablish_active_record(rails: rails, active_record: active_record)
@@ -102,6 +107,34 @@ module TurboTests
       end
       base.configurations = configuration if configuration && base.respond_to?(:configurations=)
       base.establish_connection(:test)
+    end
+
+    # SimpleCov 0.x has SimpleCov.running; 1.x dropped it.
+    def self.simplecov_running?(simplecov)
+      return false unless simplecov && simplecov.respond_to?(:at_fork)
+      return simplecov.running ? true : false if simplecov.respond_to?(:running)
+
+      defined?(::Coverage) && ::Coverage.respond_to?(:running?) && ::Coverage.running? ? true : false
+    end
+
+    # SimpleCov 1.x takes the preloader (TEST_ENV_NUMBER blank or 1) for the
+    # first parallel_tests worker, and its at_exit then polls for
+    # PARALLEL_TEST_GROUPS results that forked workers never write, until
+    # parallel_wait_timeout. The preloader has reaped every worker before its
+    # at_exit runs: it is the one process that reports, and it does not wait.
+    def self.simplecov_before_fork(simplecov)
+      return unless simplecov_running?(simplecov) && defined?(simplecov::ParallelAdapters::Base)
+
+      adapter = Class.new(simplecov::ParallelAdapters::Base) do
+        def self.active?
+          true
+        end
+
+        def self.first_worker?
+          ENV["TURBO_TESTS_WORKER"].nil?
+        end
+      end
+      simplecov::ParallelAdapters.register(adapter)
     end
 
     def self.simplecov_module

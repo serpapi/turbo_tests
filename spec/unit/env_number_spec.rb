@@ -176,6 +176,71 @@ RSpec.describe TurboTests::EnvNumber do
       expect(at_fork).to eq([4])
     end
 
+    # SimpleCov 1.x: no SimpleCov.running, and a registry of parallel adapters.
+    def simplecov_one
+      Module.new do
+        @forked = []
+        @name = "RSpec"
+        @adapters = []
+        class << self
+          attr_reader :forked, :adapters
+
+          def command_name(name = nil)
+            name ? @name = name : @name
+          end
+
+          def at_fork
+            ->(number) { @forked << number }
+          end
+        end
+        adapters = @adapters
+        const_set(:ParallelAdapters, Module.new do
+          const_set(:Base, Class.new)
+          define_singleton_method(:register) { |adapter| adapters << adapter }
+        end)
+      end
+    end
+
+    it "runs at_fork under SimpleCov 1.x, which has no SimpleCov.running, with a command name per worker" do
+      stub_const("Coverage", double(running?: true))
+      simplecov = simplecov_one
+
+      TurboTests::Hooks.default_after_fork(4, rails: nil, active_record: nil, simplecov: simplecov)
+
+      expect(simplecov.forked).to eq([4])
+      expect(simplecov.command_name).to eq("RSpec (turbo_tests worker 4)")
+    end
+
+    it "tells SimpleCov 1.x before forking that only the preloader reports, so its at_exit does not wait for worker results" do
+      stub_const("Coverage", double(running?: true))
+      simplecov = simplecov_one
+
+      TurboTests::Hooks.default_before_fork(active_record: nil, simplecov: simplecov)
+
+      adapter = simplecov.adapters.first
+      expect(adapter).to be < simplecov::ParallelAdapters::Base
+      expect(adapter.active?).to be(true)
+      begin
+        saved = ENV.delete("TURBO_TESTS_WORKER")
+        expect(adapter.first_worker?).to be(true)
+        ENV["TURBO_TESTS_WORKER"] = "2"
+        expect(adapter.first_worker?).to be(false)
+      ensure
+        saved ? ENV["TURBO_TESTS_WORKER"] = saved : ENV.delete("TURBO_TESTS_WORKER")
+      end
+    end
+
+    it "leaves SimpleCov alone when coverage is not running" do
+      stub_const("Coverage", double(running?: false))
+      simplecov = simplecov_one
+
+      TurboTests::Hooks.default_before_fork(active_record: nil, simplecov: simplecov)
+      TurboTests::Hooks.default_after_fork(4, rails: nil, active_record: nil, simplecov: simplecov)
+
+      expect(simplecov.adapters).to eq([])
+      expect(simplecov.forked).to eq([])
+    end
+
     def handler_double(&clear)
       handler = Object.new
       handler.define_singleton_method(:clear_all_connections!, &clear)
