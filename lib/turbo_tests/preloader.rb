@@ -51,6 +51,7 @@ module TurboTests
       end
 
       seed = env["TURBO_TESTS_SEED"].to_s =~ /\A\d+\z/ ? env["TURBO_TESTS_SEED"].to_i : nil
+      @kernel_seeded = Worker.kernel_seeded?
       Worker.apply_seed(seed, initial_seed)
       write(Worker.config_row(silence))
 
@@ -114,16 +115,18 @@ module TurboTests
       ENV.delete("TURBO_TESTS_PIPES")
       ENV.delete("TURBO_TESTS_CONTROL_FD")
 
+      # Not on fd 0: stdin stays the preloader's /dev/null (see Worker.take_jobs_from_stdin).
       jobs = IO.for_fd(jobs_fd, "r")
-      $stdin.reopen(jobs)
-      jobs.close
+      jobs.close_on_exec = true
       out = IO.for_fd(out_fd, "w")
       $stdout.reopen(out)
       out.close
       $stdout.sync = true
 
+      # Ruby reseeds the random generator in a forked child.
+      Kernel.srand(RSpec.configuration.seed) if @kernel_seeded
       TurboTests.hooks.run_after_fork(number)
-      status = Worker.new(ENV, booted: true).run
+      status = Worker.new(ENV, booted: true, jobs: jobs).run
       exit(status)
     rescue Exception => e # rubocop:disable Lint/RescueException
       raise if e.is_a?(SystemExit)

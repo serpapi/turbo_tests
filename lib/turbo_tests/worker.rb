@@ -50,6 +50,24 @@ module TurboTests
     # Shares the parent's seed without forcing random order: a no-op for the
     # ordering when it is `defined`, and skipped when the user chose a seed
     # (--seed, --order rand:N, config.seed = N).
+    # A spawned worker gets its jobs on stdin. They move off fd 0 before any
+    # application code loads, so an example or a child process that reads
+    # stdin sees end of file, as under 2.x, and cannot swallow a job.
+    def self.take_jobs_from_stdin
+      jobs = $stdin.dup
+      jobs.close_on_exec = true
+      $stdin.reopen(File::NULL)
+      jobs
+    end
+
+    # True when the files loaded so far ran `Kernel.srand config.seed`, the
+    # line `rspec --init` writes. srand returns the seed it replaces.
+    def self.kernel_seeded?
+      seed = Kernel.srand
+      Kernel.srand(seed)
+      seed == RSpec.configuration.seed
+    end
+
     def self.apply_seed(seed, initial_seed)
       return if seed.nil?
 
@@ -126,8 +144,9 @@ module TurboTests
       Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
 
-    def initialize(env = ENV, booted: false)
+    def initialize(env = ENV, booted: false, jobs: nil)
       @env = env
+      @jobs = jobs
       @index = Integer(env["TURBO_TESTS_WORKER"] || "1")
       @booted = booted
       @verbose = env["TURBO_TESTS_VERBOSE"] == "1"
@@ -159,6 +178,7 @@ module TurboTests
       $stdout.sync = true
       $stderr.sync = true
       @rows = Protocol.default_writer($stdout)
+      @jobs ||= Worker.take_jobs_from_stdin
       RSpec::Core::Runner.trap_interrupt if RSpec::Core::Runner.respond_to?(:trap_interrupt)
       RSpec::Core::Runner.disable_autorun! if RSpec::Core::Runner.respond_to?(:disable_autorun!)
       Worker.hide_own_frames
@@ -187,7 +207,10 @@ module TurboTests
           reported: true)
         return false
       end
+      kernel_seeded = Worker.kernel_seeded?
       Worker.apply_seed(@seed, initial_seed)
+      # The seed the run prints, not the one rspec picked before it was applied.
+      Kernel.srand(RSpec.configuration.seed) if kernel_seeded
       write(Worker.config_row(silence)) if @index == 1
       probe_env_number if @env["TURBO_TESTS_PROBE"] == "1"
       true
@@ -447,7 +470,7 @@ module TurboTests
     end
 
     def read_job
-      line = $stdin.gets
+      line = @jobs.gets
       return nil unless line
 
       row = Protocol.decode(line)
