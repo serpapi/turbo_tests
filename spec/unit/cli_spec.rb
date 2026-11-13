@@ -265,6 +265,16 @@ RSpec.describe TurboTests::CLI do
       end
     end
 
+    it "runs cleanup when the run raises, and lets the error through" do
+      log = File.expand_path("hooks.log")
+      write_rakefile(log)
+
+      expect {
+        TurboTests::CLI::RakeHooks.new(options).around { raise TurboTests::Error, "bad option" }
+      }.to raise_error(TurboTests::Error, "bad option")
+      expect(File.read(log)).to end_with("cleanup\n")
+    end
+
     def write_rakefile(log)
       File.write("Rakefile", <<~RUBY)
         namespace :turbo_tests do

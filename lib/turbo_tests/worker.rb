@@ -47,9 +47,6 @@ module TurboTests
       require File.expand_path(preload) if preload && !RSpec.world.wants_to_quit
     end
 
-    # Shares the parent's seed without forcing random order: a no-op for the
-    # ordering when it is `defined`, and skipped when the user chose a seed
-    # (--seed, --order rand:N, config.seed = N).
     # A spawned worker gets its jobs on stdin. They move off fd 0 before any
     # application code loads, so an example or a child process that reads
     # stdin sees end of file, as under 2.x, and cannot swallow a job.
@@ -66,6 +63,9 @@ module TurboTests
       seed == RSpec.configuration.seed
     end
 
+    # Shares the parent's seed without forcing random order: a no-op for the
+    # ordering when it is `defined`, and skipped when the user chose a seed
+    # (--seed, --order rand:N, config.seed = N).
     def self.apply_seed(seed, initial_seed)
       return if seed.nil?
 
@@ -207,8 +207,9 @@ module TurboTests
       end
       kernel_seeded = Worker.kernel_seeded?
       Worker.apply_seed(@seed, initial_seed)
-      # The seed the run prints, not the one rspec picked before it was applied.
-      Kernel.srand(RSpec.configuration.seed) if kernel_seeded
+      # The seed the run prints, not the one rspec picked before it was
+      # applied. Not when it is unchanged: that would replay the sequence.
+      Kernel.srand(RSpec.configuration.seed) if kernel_seeded && !Worker.kernel_seeded?
       write(Worker.config_row(silence)) if @index == 1
       probe_env_number if @env["TURBO_TESTS_PROBE"] == "1"
       true

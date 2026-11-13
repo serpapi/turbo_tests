@@ -109,12 +109,14 @@ module TurboTests
       base.establish_connection(:test)
     end
 
-    # SimpleCov 0.x has SimpleCov.running; 1.x dropped it.
+    # SimpleCov 0.x has SimpleCov.running; 1.x dropped it. Both record the
+    # pid that called SimpleCov.start: a SimpleCov that was only loaded, in
+    # an application that runs the coverage library itself, is left alone.
     def self.simplecov_running?(simplecov)
       return false unless simplecov && simplecov.respond_to?(:at_fork)
       return simplecov.running ? true : false if simplecov.respond_to?(:running)
 
-      defined?(::Coverage) && ::Coverage.respond_to?(:running?) && ::Coverage.running? ? true : false
+      simplecov.respond_to?(:pid) && simplecov.pid ? true : false
     end
 
     # SimpleCov 1.x takes the preloader (TEST_ENV_NUMBER blank or 1) for the

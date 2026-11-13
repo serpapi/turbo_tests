@@ -295,23 +295,30 @@ module TurboTests
 
         rake_env = ENV.to_h
         ENV.replace(env)
-        status = yield
-        ENV.replace(rake_env)
-
+        status = nil
         begin
-          invoke(CLEANUP)
-        rescue SystemExit => e
-          status = [status, e.status].max
-        rescue Exception => e # rubocop:disable Lint/RescueException
-          raise if e.is_a?(Interrupt)
-
-          $stderr.puts "turbo_tests: #{CLEANUP} failed: #{e.class}: #{e.message}"
-          status = [status, 1].max
+          status = yield
+        ensure
+          # Also when the run raised: what setup started must be cleaned up.
+          ENV.replace(rake_env)
+          status = cleanup(status)
         end
         status
       end
 
       private
+
+      def cleanup(status)
+        invoke(CLEANUP)
+        status
+      rescue SystemExit => e
+        [status.to_i, e.status].max
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        raise if e.is_a?(Interrupt)
+
+        $stderr.puts "turbo_tests: #{CLEANUP} failed: #{e.class}: #{e.message}"
+        [status.to_i, 1].max
+      end
 
       # The current directory only: rake itself walks up, and would run a
       # Rakefile that does not belong to this project.

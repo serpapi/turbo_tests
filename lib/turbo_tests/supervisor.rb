@@ -925,12 +925,14 @@ module TurboTests
 
     # Single-file jobs record their own wall time; packed jobs split theirs
     # by the files' example run times. Jobs with line or id selectors ran a
-    # subset of their file and are not recorded. Neither is a file in which
-    # no example ran (--tag, --only-failures): it keeps the time it had.
+    # subset of their file and are not recorded. Neither, in a filtered run
+    # (--tag, --only-failures, --example), is a file in which no example
+    # ran: it keeps the time it had.
     def record_runtimes(job, duration, times)
       return if job.files.any? { |file| Files.path_of(file) != file }
 
-      files = job.files.map { |file| RuntimeLog.normalize(file) }.uniq.select { |file| ran?(times, file) }
+      files = job.files.map { |file| RuntimeLog.normalize(file) }.uniq
+      files = files.select { |file| ran?(times, file) } if filtered_run?
       return if files.empty?
 
       if files.size == 1
@@ -950,6 +952,12 @@ module TurboTests
     def time_of(times, file)
       key = time_key(times, file)
       key ? times[key].to_f : 0.0
+    end
+
+    FILTER_ARGS = /\A(?:-e|--example|-t|--tag|--only-failures|--next-failure)(?:=|\z)/.freeze
+
+    def filtered_run?
+      @options.tags.any? || @options.only_failures || @options.rspec_args.any? { |arg| arg =~ FILTER_ARGS }
     end
 
     def ran?(times, file)

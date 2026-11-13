@@ -182,8 +182,10 @@ RSpec.describe TurboTests::EnvNumber do
         @forked = []
         @name = "RSpec"
         @adapters = []
+        @pid = Process.pid
         class << self
           attr_reader :forked, :adapters
+          attr_accessor :pid
 
           def command_name(name = nil)
             name ? @name = name : @name
@@ -202,7 +204,6 @@ RSpec.describe TurboTests::EnvNumber do
     end
 
     it "runs at_fork under SimpleCov 1.x, which has no SimpleCov.running, with a command name per worker" do
-      stub_const("Coverage", double(running?: true))
       simplecov = simplecov_one
 
       TurboTests::Hooks.default_after_fork(4, rails: nil, active_record: nil, simplecov: simplecov)
@@ -212,7 +213,6 @@ RSpec.describe TurboTests::EnvNumber do
     end
 
     it "tells SimpleCov 1.x before forking that only the preloader reports, so its at_exit does not wait for worker results" do
-      stub_const("Coverage", double(running?: true))
       simplecov = simplecov_one
 
       TurboTests::Hooks.default_before_fork(active_record: nil, simplecov: simplecov)
@@ -230,9 +230,10 @@ RSpec.describe TurboTests::EnvNumber do
       end
     end
 
-    it "leaves SimpleCov alone when coverage is not running" do
-      stub_const("Coverage", double(running?: false))
+    it "leaves SimpleCov alone when it was loaded but never started, even with the coverage library running" do
+      stub_const("Coverage", double(running?: true))
       simplecov = simplecov_one
+      simplecov.pid = nil
 
       TurboTests::Hooks.default_before_fork(active_record: nil, simplecov: simplecov)
       TurboTests::Hooks.default_after_fork(4, rails: nil, active_record: nil, simplecov: simplecov)
