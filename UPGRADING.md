@@ -28,7 +28,7 @@ The default command pool needs no application changes: every process boots the a
 
 - The `rake parallel:*` tasks come from `parallel_tests`, which 3.0 no longer installs: add it to your Gemfile if you provision with `PARALLEL_TEST_FIRST_IS_1=true bundle exec rake parallel:create`.
 - Databases created blank first (`test`, `test2`, by `rake parallel:create` without that variable) need `--first-is-blank`.
-- For SimpleCov, set `SimpleCov.command_name` per worker and collate in `turbo_tests:cleanup`.
+- For SimpleCov, set `SimpleCov.command_name` per worker and collate in a `turbo_tests:cleanup` rake task, run with `--rake-hooks`.
 
 Before turning on `--pool fork`:
 

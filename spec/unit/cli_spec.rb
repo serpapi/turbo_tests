@@ -25,7 +25,7 @@ RSpec.describe TurboTests::CLI do
     expect(options.pool).to eq(:command)
     expect(TurboTests::Pool.resolve(options)).to eq(:command)
     expect(options.exit_timeout).to eq(60.0)
-    expect(options.rake_hooks).to be(true)
+    expect(options.rake_hooks).to be(false)
     expect(options.record_runtime).to be_nil
     expect(options.first_is_1).to be_nil
   end
@@ -204,7 +204,48 @@ RSpec.describe TurboTests::CLI do
       Rake.application = Rake::Application.new
     end
 
-    let(:options) { TurboTests::Options.new }
+    let(:options) { TurboTests::Options.new.tap { |options| options.rake_hooks = true } }
+
+    it "is off unless --rake-hooks is given" do
+      log = File.expand_path("hooks.log")
+      write_rakefile(log)
+
+      expect(TurboTests::CLI::RakeHooks.new(TurboTests::Options.new).around { 0 }).to eq(0)
+      expect(File.exist?(log)).to be(false)
+      expect(described_class.new(["--rake-hooks"]).parse.rake_hooks).to be(true)
+    end
+
+    it "ignores a Rakefile in a parent directory" do
+      File.write("Rakefile", "# turbo_tests\nraise 'a parent Rakefile must not be loaded'\n")
+      Dir.mkdir("app")
+
+      Dir.chdir("app") do
+        expect {
+          expect(TurboTests::CLI::RakeHooks.new(options).around { 0 }).to eq(0)
+        }.not_to output.to_stderr
+      end
+    end
+
+    it "keeps what the Rakefile and its tasks do to ENV away from the run" do
+      begin
+        File.write("Rakefile", <<~RUBY)
+          ENV["TURBO_TESTS_SPEC_LEAK"] = "loaded"
+          namespace :turbo_tests do
+            task(:setup) { ENV["TURBO_TESTS_SPEC_LEAK"] = "setup" }
+          end
+        RUBY
+
+        seen = :unset
+        TurboTests::CLI::RakeHooks.new(options).around do
+          seen = ENV["TURBO_TESTS_SPEC_LEAK"]
+          0
+        end
+
+        expect(seen).to be_nil
+      ensure
+        ENV.delete("TURBO_TESTS_SPEC_LEAK")
+      end
+    end
 
     def write_rakefile(log)
       File.write("Rakefile", <<~RUBY)

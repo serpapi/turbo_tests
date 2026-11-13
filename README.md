@@ -31,7 +31,7 @@ Dots arrive as examples finish, failures are printed once with their rerun comma
 - **One runtime dependency.** `rspec-core >= 3.10` on Ruby `>= 2.4`; `parallel_tests` is not required.
 - **Bounded shutdown.** A worker that will not exit gets a thread dump, `TERM`, then `KILL`, and the run exits `1` naming the worker and its files. Details in [When a worker will not exit](#when-a-worker-will-not-exit).
 
-The 2.x line (a thin runner over `parallel_tests`) is on the `2-x-stable` branch and receives fixes only; `UPGRADING.md` lists what changed in 3.0. The original runner came from [Discourse](https://github.com/discourse/discourse/blob/6b9784cf8a18636bce281a7e4d18e65a0cbc6290/lib/turbo_tests.rb) and [RubyGems](https://github.com/rubygems/rubygems/tree/390335ceb351668cd433bd5bb9823dd021f82533/bundler/tool); the incremental output it exists for [is out of scope for `parallel_tests`](https://github.com/grosser/parallel_tests/issues/708) and [not built into RSpec](https://github.com/rspec/rspec-rails/issues/2104#issuecomment-658474900).
+The 2.x line (a thin runner over `parallel_tests`, last release `v2.2.5`) moves to a `2-x-stable` branch when 3.0 is released and receives fixes only; `UPGRADING.md` lists what changed in 3.0. The original runner came from [Discourse](https://github.com/discourse/discourse/blob/6b9784cf8a18636bce281a7e4d18e65a0cbc6290/lib/turbo_tests.rb) and [RubyGems](https://github.com/rubygems/rubygems/tree/390335ceb351668cd433bd5bb9823dd021f82533/bundler/tool); the incremental output it exists for [is out of scope for `parallel_tests`](https://github.com/grosser/parallel_tests/issues/708) and [not built into RSpec](https://github.com/rspec/rspec-rails/issues/2104#issuecomment-658474900).
 
 ## Install
 
@@ -138,7 +138,7 @@ Options:
     -v, --verbose                    More output
         --test-options OPTIONS       Extra rspec options as one string (parallel_rspec compatible)
         --failure-exit-code CODE     Exit status when examples fail (rspec --failure-exit-code)
-        --no-rake-hooks              Do not run turbo_tests:setup / turbo_tests:cleanup rake tasks
+        --[no-]rake-hooks            Run the turbo_tests:setup / turbo_tests:cleanup rake tasks of ./Rakefile around the run
         --version                    Print version
     -h, --help                       Show this help
 ```
@@ -339,7 +339,7 @@ PARALLEL_TEST_FIRST_IS_1=true bundle exec rake parallel:create
 bundle exec turbo_tests --first-is-1
 ```
 
-Project hooks can wrap the run. They need the `rake` gem in the bundle; without it they are skipped with a one-line warning:
+Project hooks can wrap the run when `--rake-hooks` is given. They need the `rake` gem in the bundle; without it they are skipped with a one-line warning. Only a Rakefile in the current directory is loaded, it is loaded in the `turbo_tests` process, and what it or the setup task does to `ENV` does not reach the workers:
 
 ```ruby
 # Rakefile
@@ -354,17 +354,15 @@ namespace :turbo_tests do
 end
 ```
 
-Disable them:
+Run them:
 
 ```bash
-bundle exec turbo_tests --no-rake-hooks
+bundle exec turbo_tests --rake-hooks
 ```
 
 ## Coverage (SimpleCov)
 
-Fork pool: a single merged report falls out of the preloader/fork setup when `SimpleCov.at_fork` is available.
-
-Spawn and command pools: give each worker a command name and collate in cleanup:
+Command and spawn pools: give each worker a command name and collate in cleanup (a `turbo_tests:cleanup` task needs `--rake-hooks`):
 
 ```ruby
 # spec/spec_helper.rb
@@ -383,6 +381,8 @@ namespace :turbo_tests do
   end
 end
 ```
+
+Fork pool: a single merged report falls out of the preloader/fork setup when `SimpleCov.at_fork` is available. On one application (Sequel, branch coverage, 16 workers) a forked worker did not exit from SimpleCov's `at_exit` and was killed after `--exit-timeout`; the cause is not known. If that happens, measure coverage in the default pool.
 
 ## CI sharding
 

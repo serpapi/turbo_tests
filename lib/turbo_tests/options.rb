@@ -43,7 +43,7 @@ module TurboTests
       @only_failures = false
       @next_failure = false
       @verbose = false
-      @rake_hooks = true
+      @rake_hooks = false
       @test_options = nil
       @start_time = nil
 

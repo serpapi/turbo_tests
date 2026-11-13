@@ -230,8 +230,8 @@ module TurboTests
           @forwarded.push("--failure-exit-code", code.to_s)
         end
 
-        opts.on("--no-rake-hooks", "Do not run turbo_tests:setup / turbo_tests:cleanup rake tasks") do
-          options.rake_hooks = false
+        opts.on("--[no-]rake-hooks", "Run the turbo_tests:setup / turbo_tests:cleanup rake tasks of ./Rakefile around the run") do |value|
+          options.rake_hooks = value
         end
 
         opts.on("--version", "Print version") do
@@ -279,6 +279,8 @@ module TurboTests
         @rakefile = find_rakefile
         return yield unless @rakefile && mentions_turbo_tests?(@rakefile)
 
+        # What the Rakefile and the setup task do to ENV stays out of the workers.
+        env = ENV.to_h
         begin
           invoke(SETUP)
         rescue SystemExit => e
@@ -291,6 +293,7 @@ module TurboTests
           return 1
         end
 
+        ENV.replace(env)
         status = yield
 
         begin
@@ -308,18 +311,10 @@ module TurboTests
 
       private
 
+      # The current directory only: rake itself walks up, and would run a
+      # Rakefile that does not belong to this project.
       def find_rakefile
-        dir = Dir.pwd
-        loop do
-          RAKEFILES.each do |name|
-            path = File.join(dir, name)
-            return path if File.file?(path)
-          end
-          parent = File.dirname(dir)
-          return nil if parent == dir
-
-          dir = parent
-        end
+        RAKEFILES.map { |name| File.expand_path(name) }.find { |path| File.file?(path) }
       end
 
       # Loading a Rakefile can boot a whole application; only pay for it when
