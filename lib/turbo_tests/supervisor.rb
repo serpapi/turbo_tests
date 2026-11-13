@@ -945,7 +945,7 @@ module TurboTests
     def time_of(times, file)
       return times[file].to_f if times.key?(file)
 
-      key = times.keys.find { |path| file.end_with?("/#{path}") }
+      key = times.keys.select { |path| file.end_with?("/#{path}") }.max_by(&:length)
       key ? times[key].to_f : 0.0
     end
 
