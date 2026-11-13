@@ -6,7 +6,7 @@ RSpec.describe "the fork preloader dying after its first fork (fixtures/lifecycl
     result = turbo_tests("--pool", "fork", "-n", "3", "--no-runtime-log", "--preload", "#{dir}/preload.rb", dir)
     stderr = plain(result.stderr)
 
-    expect(result.exitstatus).to eq(1), result.to_s
+    expect(result).to exit_with(1)
     expect(result.wall).to be < 20
     expect(stderr).to include("the preloader exited")
     expect(stderr).to match(/Worker 2 exited with status unknown \(never forked: the preloader exited with status SIGKILL\) before finishing/)

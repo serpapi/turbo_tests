@@ -161,14 +161,4 @@ module ReporterHelpers
   def available_outside_bundle?(library)
     capture({}, [RbConfig.ruby, "-e", "require #{library.inspect}"], chdir: REPO_ROOT, unbundled: true).status.success?
   end
-
-  # Reporter in this process with StringIO outputs.
-  def in_process_reporter(format: "progress", seed: 1234, seed_used: false)
-    out = StringIO.new
-    err = StringIO.new
-    reporter = TurboTests::Reporter.from_config(
-      [{ name: format, outputs: ["-"] }], RSpec::Core::Time.now, seed, seed_used, out: out, err: err
-    )
-    [reporter, out, err]
-  end
 end

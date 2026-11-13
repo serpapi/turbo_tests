@@ -639,14 +639,14 @@ RSpec.describe TurboTests::Reporter do
       end
     end
 
-    it "rejects names that are not constant paths without evaluating them" do
-      ["Kernel.exit", "system('true')", "`id`", "progress; exit", "Foo::bar", "foo", "Foo::", "::"].each do |name|
+    ["Kernel.exit", "system('true')", "`id`", "progress; exit", "Foo::bar", "foo", "Foo::", "::"].each do |name|
+      it "rejects #{name.inspect}, which is not a constant path, without evaluating it" do
         expect { described_class.formatter_class(name) }.to raise_error(TurboTests::Error, /Formatter '.*' unknown/)
       end
     end
 
-    it "rejects constants that are not formatters" do
-      %w[String IO Kernel RSpec TurboTests::FakeExample].each do |name|
+    %w[String IO Kernel RSpec TurboTests::FakeExample].each do |name|
+      it "rejects #{name}, a constant that is not a formatter" do
         expect { described_class.formatter_class(name) }
           .to raise_error(TurboTests::Error, "'#{name}' is not an RSpec formatter: it implements none of the RSpec formatter notifications.")
       end

@@ -6,7 +6,7 @@ RSpec.describe "GC between jobs (fixtures/lifecycle/gc_between_jobs)" do
       it "keeps the rows channel alive across jobs of one worker" do
         result = turbo_tests("--pool", pool, "-n", "1", "--no-runtime-log", "#{LifecycleHelper::FIXTURES}/gc_between_jobs")
 
-        expect(result.exitstatus).to eq(0), result.to_s
+        expect(result).to exit_with(0)
         expect(plain(result.stdout)).to include("1 worker (#{pool}) for 3 spec files", "6 examples, 0 failures")
       end
     end

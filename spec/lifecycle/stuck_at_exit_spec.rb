@@ -8,7 +8,7 @@ RSpec.describe "a worker that never exits (fixtures/lifecycle/stuck_at_exit_spec
           "#{LifecycleHelper::FIXTURES}/stuck_at_exit_spec.rb")
         stderr = plain(result.stderr)
 
-        expect(result.exitstatus).to eq(1), result.to_s
+        expect(result).to exit_with(1)
         expect(result.wall).to be < 15
         expect(plain(result.stdout)).to include("1 example, 0 failures")
         expect(stderr).to match(%r{Worker 1 did not exit 3s after finishing RSpec; killed\. Files: fixtures/lifecycle/stuck_at_exit_spec\.rb})

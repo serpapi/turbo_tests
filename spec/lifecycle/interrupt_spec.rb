@@ -18,7 +18,7 @@ RSpec.describe "Ctrl-C (SIGINT to the parent)", :posix do
         pids = fixture_lines.map { |line| line[/\A(?:worker|grandchild) (\d+)\z/, 1] }.compact.map(&:to_i)
 
         # Interrupted runs are incomplete: 130 (128 + SIGINT) tells CI wrappers apart from test failures.
-        expect(result.exitstatus).to eq(130), result.to_s
+        expect(result).to exit_with(130)
         expect(result.wall).to be < 20
         expect(plain(result.stdout)).to match(/1 example, 0 failures/)
         expect(fixture_lines).not_to include("second example ran")

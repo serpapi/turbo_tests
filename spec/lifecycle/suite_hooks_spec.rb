@@ -16,7 +16,7 @@ RSpec.describe "suite hooks (fixtures/lifecycle/suite_hooks)" do
         result = run(pool)
         example_pids = fixture_lines.grep(/\Aexample /).map { |line| line.split.last }.uniq
 
-        expect(result.exitstatus).to eq(0), result.to_s
+        expect(result).to exit_with(0)
         expect(plain(result.stdout)).to include("5 examples, 0 failures")
         expect(pids_of("before").sort).to eq(example_pids.sort)
         expect(pids_of("after").sort).to eq(example_pids.sort)
@@ -30,7 +30,7 @@ RSpec.describe "suite hooks (fixtures/lifecycle/suite_hooks)" do
     it "runs them once per rspec process" do
       result = run("command")
 
-      expect(result.exitstatus).to eq(0), result.to_s
+      expect(result).to exit_with(0)
       expect(pids_of("before").size).to eq(2)
       expect(pids_of("after").sort).to eq(pids_of("before").sort)
     end
@@ -49,7 +49,7 @@ RSpec.describe "suite hooks that raise (fixtures/lifecycle/suite_hook_errors)" d
         result = run(pool, "before")
         stdout = plain(result.stdout)
 
-        expect(result.exitstatus).to eq(1), result.to_s
+        expect(result).to exit_with(1)
         expect(stdout).to include("An error occurred in a `before(:suite)` hook", "before(:suite) failed")
         expect(stdout).to match(/0 examples, 0 failures, 1 error occurred outside of examples/)
       end
@@ -58,7 +58,7 @@ RSpec.describe "suite hooks that raise (fixtures/lifecycle/suite_hook_errors)" d
         result = run(pool, "after")
         stdout = plain(result.stdout)
 
-        expect(result.exitstatus).to eq(1), result.to_s
+        expect(result).to exit_with(1)
         expect(stdout).to include("An error occurred in an `after(:suite)` hook", "after(:suite) failed")
         expect(stdout).to match(/2 examples, 0 failures, 1 error occurred outside of examples/)
       end

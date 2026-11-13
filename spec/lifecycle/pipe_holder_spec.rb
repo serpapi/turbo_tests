@@ -8,7 +8,7 @@ RSpec.describe "a grandchild holding a worker's pipes (fixtures/lifecycle/pipe_h
           env: {"TURBO_TESTS_FIXTURE_LOG" => fixture_log})
         grandchild = fixture_lines.grep(/\Agrandchild /).first.to_s.split.last.to_i
 
-        expect(result.exitstatus).to eq(0), result.to_s
+        expect(result).to exit_with(0)
         expect(result.wall).to be < 10
         expect(result.pipes_closed).to be(true)
         expect(grandchild).to be > 0

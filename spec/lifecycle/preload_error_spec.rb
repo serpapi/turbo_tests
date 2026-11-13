@@ -9,7 +9,7 @@ RSpec.describe "spec_helper raising while it is preloaded (fixtures/lifecycle/pr
         result = turbo_tests("--pool", pool, "-n", "2", "--no-runtime-log", chdir: project)
         stdout = plain(result.stdout)
 
-        expect(result.exitstatus).to eq(1), result.to_s
+        expect(result).to exit_with(1)
         expect(result.wall).to be < 20
         expect(stdout).to include("An error occurred while loading spec_helper", "spec_helper is broken")
         expect(stdout).to match(/0 examples, 0 failures, \d errors? occurred outside of examples/)

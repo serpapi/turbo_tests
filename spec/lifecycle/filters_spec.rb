@@ -6,7 +6,7 @@ RSpec.describe "filters configured in spec_helper (fixtures/lifecycle/filters)" 
       it "still apply when a worker runs its second job" do
         result = turbo_tests("--pool", pool, "-n", "1", "--no-runtime-log", "#{LifecycleHelper::FIXTURES}/filters")
 
-        expect(result.exitstatus).to eq(0), result.to_s
+        expect(result).to exit_with(0)
         expect(plain(result.stdout)).to include("2 examples, 0 failures")
         expect(plain(result.output)).not_to include("excluded example ran")
       end

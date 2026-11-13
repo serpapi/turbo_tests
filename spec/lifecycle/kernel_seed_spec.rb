@@ -10,7 +10,7 @@ RSpec.describe "Kernel.srand config.seed in spec_helper (fixtures/lifecycle/kern
   def run_with(*args)
     result = turbo_tests(*args, "-n", "1", "--no-runtime-log", chdir: project,
       env: {"TURBO_TESTS_FIXTURE_RAND" => rand_file})
-    expect(result.exitstatus).to eq(0), result.to_s
+    expect(result).to exit_with(0)
     [File.read(rand_file).to_i, plain(result.stdout)[/Randomized with seed (\d+)/, 1]]
   end
 

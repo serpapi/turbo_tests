@@ -8,14 +8,14 @@ RSpec.describe "seeds in the command pool (fixtures/reporter/random_order/spec_h
   it "says so when the rspec processes did not share a seed" do
     result = turbo_tests("--pool", "command", "-n", "2", "--no-runtime-log", "spec", chdir: fixture)
 
-    expect(result.exitstatus).to eq(0), result.to_s
+    expect(result).to exit_with(0)
     expect(plain(result.stderr)).to match(/rspec processes used different seeds \(\d+, \d+\); pass --seed/)
   end
 
   it "stays quiet when --seed gives every process the same one" do
     result = turbo_tests("--pool", "command", "-n", "2", "--seed", "1234", "--no-runtime-log", "spec", chdir: fixture)
 
-    expect(result.exitstatus).to eq(0), result.to_s
+    expect(result).to exit_with(0)
     expect(plain(result.stderr)).not_to include("different seeds")
   end
 end

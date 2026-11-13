@@ -57,7 +57,7 @@ RSpec.describe TurboTests::Diagnostics do
     end
 
     it "finds which processes hold a pipe" do
-      io = double("pipe", fileno: 7, closed?: false)
+      io = instance_double(IO, fileno: 7, closed?: false)
 
       holders = described_class.pipe_holders(io, root)
 

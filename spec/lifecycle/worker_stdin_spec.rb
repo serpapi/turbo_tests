@@ -7,7 +7,7 @@ RSpec.describe "stdin of workers (fixtures/lifecycle/worker_stdin)" do
       result = turbo_tests("--pool", pool, "-n", "1", "--no-runtime-log", "#{LifecycleHelper::FIXTURES}/worker_stdin",
         timeout: 30)
 
-      expect(result.exitstatus).to eq(0), result.to_s
+      expect(result).to exit_with(0)
       expect(plain(result.stdout)).to include("3 examples, 0 failures")
     end
   end

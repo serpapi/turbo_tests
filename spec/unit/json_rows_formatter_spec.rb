@@ -9,7 +9,6 @@ RSpec.describe TurboTests::JsonRowsFormatter do
     run_time execution_result metadata top_level_group
   ].freeze
   EXECUTION_RESULT_KEYS = %i[status example_skipped? pending_message pending_fixed? exception pending_exception].freeze
-  GROUP_KEYS = %i[description location file_path line_number].freeze
 
   def rows_of(run, type)
     run.rows.select { |row| row[:type] == type }

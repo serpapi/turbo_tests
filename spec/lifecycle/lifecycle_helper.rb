@@ -137,6 +137,13 @@ module LifecycleHelper
   end
 end
 
+# `expect(result).to exit_with(1)`; a failure prints the run's whole output.
+RSpec::Matchers.define :exit_with do |expected|
+  match { |result| result.exitstatus == expected }
+  failure_message { |result| "expected exit status #{expected}, got #{result}" }
+  failure_message_when_negated { |result| "expected an exit status other than #{expected}, got #{result}" }
+end
+
 RSpec.configure do |config|
   config.include LifecycleHelper, file_path: %r{spec/lifecycle/}
   config.after(:each, file_path: %r{spec/lifecycle/}) do

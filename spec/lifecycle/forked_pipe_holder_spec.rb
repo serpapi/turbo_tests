@@ -11,7 +11,7 @@ RSpec.describe "a process forked during preload keeps the control pipe (fixtures
       pids = fixture_lines.map { |line| line[/\Agrandchild (\d+)\z/, 1] }.compact.map(&:to_i)
 
       expect(pids.size).to eq(1), result.to_s
-      expect(result.exitstatus).to eq(0), result.to_s
+      expect(result).to exit_with(0)
       expect(result.wall).to be < 15
       expect(plain(result.stdout)).to include("1 example, 0 failures")
     ensure

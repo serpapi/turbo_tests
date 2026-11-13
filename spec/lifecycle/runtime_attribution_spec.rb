@@ -15,7 +15,7 @@ RSpec.describe "runtime log when rspec runs in another directory (fixtures/lifec
         env: {"RSPEC_EXECUTABLE" => "#{RbConfig.ruby} #{File.join(fixture, "rspec_elsewhere.rb")}",
               "RSPEC_CHDIR" => LifecycleHelper::ROOT})
 
-      expect(result.exitstatus).to eq(0), result.to_s
+      expect(result).to exit_with(0)
       expect(plain(result.stdout)).to include("(command)", "2 examples, 0 failures")
       times = TurboTests::RuntimeLog.parse(File.read(log))
       slow = times.find { |path, _| path.end_with?("slow_spec.rb") }

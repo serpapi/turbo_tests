@@ -11,7 +11,7 @@ RSpec.describe "example status file set in a late-loaded spec_helper (fixtures/l
         result = turbo_tests("--pool", pool, "-n", "1", "--no-runtime-log", "#{LifecycleHelper::FIXTURES}/status_file",
           env: {"STATUS_FILE" => file})
 
-        expect(result.exitstatus).to eq(0), result.to_s
+        expect(result).to exit_with(0)
         expect(File.exist?(file) && File.read(file)).to include("a_spec.rb[1:1]", "passed")
       end
     end
@@ -20,7 +20,7 @@ RSpec.describe "example status file set in a late-loaded spec_helper (fixtures/l
   it "prints errors when Ruby warnings are off (RUBYOPT=-W0), as CI images set it" do
     result = turbo_tests("--no-such-option", env: {"RUBYOPT" => "#{ENV["RUBYOPT"]} -W0".strip})
 
-    expect(result.exitstatus).to eq(1)
+    expect(result).to exit_with(1)
     expect(plain(result.stderr)).to include("invalid option: --no-such-option")
   end
 end

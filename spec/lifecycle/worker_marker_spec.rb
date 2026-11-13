@@ -9,7 +9,7 @@ RSpec.describe "RSPEC_FORMATTER_OUTPUT_ID in workers (fixtures/lifecycle/worker_
         result = turbo_tests("--pool", pool, "-n", "1", "--no-runtime-log", "#{LifecycleHelper::FIXTURES}/worker_marker",
           env: {"RSPEC_FORMATTER_OUTPUT_ID" => nil})
 
-        expect(result.exitstatus).to eq(0), result.to_s
+        expect(result).to exit_with(0)
         expect(plain(result.stdout)).to include("1 example, 0 failures")
       end
     end

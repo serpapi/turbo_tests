@@ -96,8 +96,8 @@ RSpec.describe TurboTests::CLI do
         expect(output).to end_with(expected_end_of_output)
       end
 
-      it "exludes the seed message from the output" do
-        expect(output).to_not include("seed")
+      it "excludes the seed message from the output" do
+        expect(output).not_to include("seed")
       end
     end
 

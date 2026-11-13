@@ -14,7 +14,7 @@ RSpec.describe "scheduling, runtime log and run options" do
     it "records per-file runtimes after the run in parallel_tests' format (--pool #{pool})" do
       result = turbo_tests("--pool", pool, "-n", "2", "--runtime-log", runtime_log, dir)
 
-      expect(result.exitstatus).to eq(0), result.to_s
+      expect(result).to exit_with(0)
       lines = File.read(runtime_log).lines.map(&:chomp)
       expect(lines.map { |line| line.split(":").first }).to eq(files.sort)
       expect(lines).to all(match(/\A[^:]+:\d+\.\d+\z/))
@@ -25,7 +25,7 @@ RSpec.describe "scheduling, runtime log and run options" do
 
       result = turbo_tests("--pool", pool, "-n", "1", "-f", "d", "--runtime-log", runtime_log, "--no-runtime-log", dir)
 
-      expect(result.exitstatus).to eq(0), result.to_s
+      expect(result).to exit_with(0)
       expect(examples_in_order(result.stdout).first).to eq("3")
     end
   end
@@ -35,14 +35,14 @@ RSpec.describe "scheduling, runtime log and run options" do
 
     result = turbo_tests("-n", "2", "--runtime-log", runtime_log, "--tag", "no_such_tag", dir)
 
-    expect(result.exitstatus).to eq(0), result.to_s
+    expect(result).to exit_with(0)
     expect(File.read(runtime_log).lines.map(&:chomp)).to eq(files.sort.map { |file| "#{file}:5.0" })
   end
 
   it "records per-file runtimes after the run in the default pool" do
     result = turbo_tests("-n", "2", "--runtime-log", runtime_log, dir)
 
-    expect(result.exitstatus).to eq(0), result.to_s
+    expect(result).to exit_with(0)
     lines = File.read(runtime_log).lines.map(&:chomp)
     expect(lines.map { |line| line.split(":").first }).to eq(files.sort)
     expect(lines).to all(match(/\A[^:]+:\d+\.\d+\z/))
@@ -61,7 +61,7 @@ RSpec.describe "scheduling, runtime log and run options" do
       "--no-runtime-log", dir)
 
     # LPT over 5,4,3,2,1 seconds: group 1 = late_hook(5) file2(2) file1(1), group 2 = file4(4) file3(3)
-    expect(result.exitstatus).to eq(0), result.to_s
+    expect(result).to exit_with(0)
     expect(examples_in_order(result.stdout).sort).to eq(%w[3 4])
     expect(plain(result.stdout)).to include("2 workers (", "for 2 spec files")
   end
@@ -69,7 +69,7 @@ RSpec.describe "scheduling, runtime log and run options" do
   it "rejects --only-group outside the number of groups" do
     result = turbo_tests("--groups", "2", "--only-group", "3", dir)
 
-    expect(result.exitstatus).to eq(1)
+    expect(result).to exit_with(1)
     expect(plain(result.stderr)).to include("--only-group 3 is out of range")
   end
 
@@ -77,7 +77,7 @@ RSpec.describe "scheduling, runtime log and run options" do
     result = turbo_tests("-n", "2", "--static", "--pool", "spawn", "--no-runtime-log", dir,
       env: {"TURBO_TESTS_FIXTURE_LOG" => fixture_log})
 
-    expect(result.exitstatus).to eq(0), result.to_s
+    expect(result).to exit_with(0)
     expect(fixture_lines.grep(/\Abefore /).size).to eq(2)
   end
 
@@ -85,7 +85,7 @@ RSpec.describe "scheduling, runtime log and run options" do
     result = turbo_tests("-n", "2", "--pool", "spawn", "--verbose", "--no-runtime-log", dir)
     stderr = plain(result.stderr)
 
-    expect(result.exitstatus).to eq(0), result.to_s
+    expect(result).to exit_with(0)
     expect(stderr).to include("turbo_tests: pool=spawn workers=2 scheduler=dynamic")
     expect(stderr).to include(%(TEST_ENV_NUMBER of the first worker probed: ""))
     expect(stderr).to match(/^Process 1: .*TEST_ENV_NUMBER= .*turbo_tests\/worker/)
@@ -99,7 +99,7 @@ RSpec.describe "scheduling, runtime log and run options" do
       result = turbo_tests("-n", "2", "--pool", pool, "--first-is-1", "--verbose", "--no-runtime-log", dir)
       stderr = plain(result.stderr)
 
-      expect(result.exitstatus).to eq(0), result.to_s
+      expect(result).to exit_with(0)
       expect(stderr).to match(/^Process 1: TEST_ENV_NUMBER=1 /)
       expect(stderr).to match(/^Process 2: TEST_ENV_NUMBER=2 /)
     end
@@ -108,7 +108,7 @@ RSpec.describe "scheduling, runtime log and run options" do
   it "numbers the first worker 1 with --first-is-1" do
     result = turbo_tests("-n", "2", "--first-is-1", "--no-runtime-log", dir)
 
-    expect(result.exitstatus).to eq(0), result.to_s
+    expect(result).to exit_with(0)
     expect(plain(result.stdout)).to include("TEST_ENV_NUMBER: 1, 2")
   end
 
@@ -116,7 +116,7 @@ RSpec.describe "scheduling, runtime log and run options" do
     result = turbo_tests("-n", "2", "--pool", "command", "--no-runtime-log", dir)
     blank = turbo_tests("-n", "2", "--pool", "command", "--first-is-blank", "--no-runtime-log", dir)
 
-    expect(result.exitstatus).to eq(0), result.to_s
+    expect(result).to exit_with(0)
     expect(plain(result.stdout)).to include("TEST_ENV_NUMBER: 1, 2")
     expect(plain(blank.stdout)).to include(%(TEST_ENV_NUMBER: "", 2))
   end
@@ -145,7 +145,7 @@ RSpec.describe "scheduling, runtime log and run options" do
   it "forwards --profile to the workers" do
     result = turbo_tests("-n", "2", "--profile", "--no-runtime-log", dir)
 
-    expect(result.exitstatus).to eq(0), result.to_s
+    expect(result).to exit_with(0)
     expect(plain(result.stdout)).to match(/slowest examples/)
   end
 end

@@ -7,7 +7,7 @@ RSpec.describe "output that is not valid UTF-8 (fixtures/lifecycle/non_utf8_spec
         result = turbo_tests("--pool", pool, "--no-runtime-log", "-f", "d", "#{LifecycleHelper::FIXTURES}/non_utf8_spec.rb",
           env: {"LANG" => "C", "LC_ALL" => "C"})
 
-        expect(result.exitstatus).to eq(0), result.to_s
+        expect(result).to exit_with(0)
         # Windows stdout is text mode: one \r\n per line, the bytes untouched.
         expect(result.stdout).to match(Regexp.new("raw bytes: \xFF\xFE\r?\n".b))
         expect(result.stdout).to match(Regexp.new("accent: é\r?\n".b))
