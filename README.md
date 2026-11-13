@@ -382,7 +382,7 @@ namespace :turbo_tests do
 end
 ```
 
-Fork pool: the preloader starts SimpleCov once, every forked worker stores its own result through `SimpleCov.at_fork` under a command name of its own, and the preloader writes the merged report after its workers have exited. With SimpleCov 1.x and `PARALLEL_TEST_GROUPS` set, the preloader used to wait for results that never came until `parallel_wait_timeout`; the default hooks now tell SimpleCov that only the preloader reports. Checked on a fixture with SimpleCov 1.3.1 and 1.3.2, not yet on an application.
+Fork pool: the preloader starts SimpleCov once, every forked worker stores its own result through `SimpleCov.at_fork` under a command name of its own, and the preloader writes the merged report after its workers have exited. With SimpleCov 1.x and `PARALLEL_TEST_GROUPS` set, the preloader used to wait for results that never came until `parallel_wait_timeout`; the default hooks now tell SimpleCov that only the preloader reports. Checked on a fixture with SimpleCov 1.3.1 and 1.3.2 and on one application (Sequel, 10 workers, macOS), where line and branch coverage equalled the command pool's. Result names in `coverage/.resultset.json` become `NAME (turbo_tests worker N)`.
 
 ## CI sharding
 
