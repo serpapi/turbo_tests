@@ -933,10 +933,20 @@ module TurboTests
         return
       end
 
-      total = files.inject(0.0) { |sum, file| sum + times[file].to_f }
-      files.each do |file|
-        @runtimes[file] = total > 0 ? duration * times[file].to_f / total : duration / files.size
+      shares = files.map { |file| time_of(times, file) }
+      total = shares.inject(0.0) { |sum, share| sum + share }
+      files.each_with_index do |file, index|
+        @runtimes[file] = total > 0 ? duration * shares[index] / total : duration / files.size
       end
+    end
+
+    # Example ids are relative to the worker's directory. That is not the
+    # parent's when RSPEC_EXECUTABLE changes it, so fall back to a suffix match.
+    def time_of(times, file)
+      return times[file].to_f if times.key?(file)
+
+      key = times.keys.find { |path| file.end_with?("/#{path}") }
+      key ? times[key].to_f : 0.0
     end
 
     # ---- end of run -------------------------------------------------------
