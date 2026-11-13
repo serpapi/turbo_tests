@@ -62,8 +62,10 @@ module TurboTests
         env[Protocol::ROWS_FD_ENV] = nil
         # Rows go to the descriptor; the marker stays because suites test for it.
         env[Protocol::PREFIX_ENV] = SecureRandom.uuid
-        if RbConfig::CONFIG["host_os"] =~ /darwin/ && !ENV.key?("OBJC_DISABLE_INITIALIZE_FORK_SAFETY")
-          env["OBJC_DISABLE_INITIALIZE_FORK_SAFETY"] = "YES"
+        if RbConfig::CONFIG["host_os"] =~ /darwin/
+          env["OBJC_DISABLE_INITIALIZE_FORK_SAFETY"] = "YES" unless ENV.key?("OBJC_DISABLE_INITIALIZE_FORK_SAFETY")
+          # libpq's GSSAPI lookup segfaults in a forked process on macOS.
+          env["PGGSSENCMODE"] = "disable" unless ENV.key?("PGGSSENCMODE")
         end
 
         opts = {in: File::NULL, out: :out, err: :err}

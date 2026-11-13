@@ -262,7 +262,7 @@ TurboTests.configure do |config|
 end
 ```
 
-Defaults cover common Rails + ActiveRecord and SimpleCov fork cases. In the fork pool, SimpleCov uses `SimpleCov.at_fork.call(worker_number)` when available. macOS gets `OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES` for the preloader unless already set.
+Defaults cover common Rails + ActiveRecord and SimpleCov fork cases. In the fork pool, SimpleCov uses `SimpleCov.at_fork.call(worker_number)` when available. macOS gets `OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES` and `PGGSSENCMODE=disable` for the preloader unless already set; without the second, the first PostgreSQL connection a forked worker opens crashes in libpq.
 
 Use escape hatches when a suite is not fork-safe:
 
@@ -271,7 +271,7 @@ bundle exec turbo_tests --pool spawn
 bundle exec turbo_tests --pool command --static
 ```
 
-For `pg` in forked workers, try:
+On macOS the fork pool sets `PGGSSENCMODE=disable` itself. On other systems, if `pg` crashes in forked workers, try:
 
 ```bash
 PGGSSENCMODE=disable bundle exec turbo_tests

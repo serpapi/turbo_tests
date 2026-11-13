@@ -32,7 +32,8 @@
 - Pass `--first-is-blank` or `--first-is-1` in CI if auto-detect cannot safely connect.
 - For SimpleCov in fork pool, use `SimpleCov.at_fork` when available.
 - For SimpleCov in spawn/command pools, set `SimpleCov.command_name` per worker and collate in `turbo_tests:cleanup`.
-- For `pg` fork issues, try `PGGSSENCMODE=disable` and reconnect in `after_fork`.
+- For `pg` fork issues, reconnect in `after_fork`; outside macOS, where the fork pool sets it for you, also try `PGGSSENCMODE=disable`.
+- Sequel is not reconnected for you: call `Sequel::DATABASES.each(&:disconnect)` in `before_fork` and point each database at the worker's own in `after_fork`, or pass `--pool spawn`.
 - Use `--pool command --static` while isolating fork-safety issues.
 
 ## From 2.2.5 to 2.2.6
