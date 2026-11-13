@@ -247,6 +247,24 @@ RSpec.describe TurboTests::CLI do
       end
     end
 
+    it "gives the cleanup task back the ENV the Rakefile and the setup task left" do
+      begin
+        log = File.expand_path("cleanup.log")
+        File.write("Rakefile", <<~RUBY)
+          ENV["TURBO_TESTS_SPEC_LEAK"] = "loaded"
+          namespace :turbo_tests do
+            task(:cleanup) { File.write(#{log.inspect}, ENV["TURBO_TESTS_SPEC_LEAK"].inspect) }
+          end
+        RUBY
+
+        TurboTests::CLI::RakeHooks.new(options).around { 0 }
+
+        expect(File.read(log)).to eq("loaded".inspect)
+      ensure
+        ENV.delete("TURBO_TESTS_SPEC_LEAK")
+      end
+    end
+
     def write_rakefile(log)
       File.write("Rakefile", <<~RUBY)
         namespace :turbo_tests do

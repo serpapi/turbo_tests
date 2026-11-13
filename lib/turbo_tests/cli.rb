@@ -293,8 +293,10 @@ module TurboTests
           return 1
         end
 
+        rake_env = ENV.to_h
         ENV.replace(env)
         status = yield
+        ENV.replace(rake_env)
 
         begin
           invoke(CLEANUP)

@@ -54,17 +54,15 @@ module TurboTests
     # application code loads, so an example or a child process that reads
     # stdin sees end of file, as under 2.x, and cannot swallow a job.
     def self.take_jobs_from_stdin
-      jobs = $stdin.dup
-      jobs.close_on_exec = true
+      jobs = $stdin.dup # close-on-exec, as every descriptor Ruby opens
       $stdin.reopen(File::NULL)
       jobs
     end
 
     # True when the files loaded so far ran `Kernel.srand config.seed`, the
-    # line `rspec --init` writes. srand returns the seed it replaces.
+    # line `rspec --init` writes. Read without touching the sequence.
     def self.kernel_seeded?
-      seed = Kernel.srand
-      Kernel.srand(seed)
+      seed = Random.respond_to?(:seed) ? Random.seed : Random::DEFAULT.seed
       seed == RSpec.configuration.seed
     end
 
