@@ -22,11 +22,11 @@ The default command pool needs no application changes: every process boots the a
 - Databases created blank first (`test`, `test2`, by `rake parallel:create` without that variable) need `--first-is-blank`.
 - For SimpleCov, set `SimpleCov.command_name` per worker and collate in a `turbo_tests:cleanup` rake task, run with `--rake-hooks`.
 
-Before turning on `--pool fork`:
+Before turning on `--pool fork` (the first item also holds for `--pool spawn`):
 
+- With `--pool fork` and with `--pool spawn`, a worker loads a spec file just before running it, after the examples of earlier files have run. A `require` at the top of one spec file that another file's examples rely on belongs in `spec_helper.rb`.
 - Add `.turbo_tests.rb` when the app opens connections, clients, or thread pools before fork.
 - If the app picks its database or another per-worker setting from `TEST_ENV_NUMBER` while it boots (a constant such as Sequel's `DB`), repoint it in `after_fork` or use `--pool spawn`. The fork pool boots the app once, with the first worker's number, and only re-establishes ActiveRecord connections after the fork.
-- A worker loads a spec file just before running it, after the examples of earlier files have run. A `require` at the top of one spec file that another file's examples rely on belongs in `spec_helper.rb`.
 - The fork and spawn pools detect whether the first worker's `TEST_ENV_NUMBER` is blank or `1` and print the result in the banner. Pass `--first-is-blank` or `--first-is-1` in CI if auto-detect cannot safely connect.
 - Use `SimpleCov.at_fork` when available.
 - For `pg` fork issues, reconnect in `after_fork`; outside macOS, where the fork pool sets it for you, also try `PGGSSENCMODE=disable`.
