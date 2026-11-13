@@ -33,7 +33,7 @@ module TurboTests
     # exit phase, but gets out of the way as soon as every other thread is
     # gone: a normal exit costs at most one 10ms poll.
     def start_exit_watchdog(timeout, label)
-      return nil if timeout.nil? || timeout <= 0
+      return nil if timeout.nil? || timeout <= 0 || !Thread.respond_to?(:handle_interrupt)
 
       grace = timeout / 2.0
       started = Queue.new
@@ -53,7 +53,7 @@ module TurboTests
           report($stderr, "#{label} still alive #{format("%g", grace)}s after finishing RSpec", snapshot) if stuck
         end
       end
-      watchdog.name = "turbo_tests exit watchdog"
+      watchdog.name = "turbo_tests exit watchdog" if watchdog.respond_to?(:name=)
       # A thread that has not entered handle_interrupt yet would be killed
       # right away by Ruby's exit.
       started.pop
@@ -121,7 +121,7 @@ module TurboTests
 
     def thread_header(thread)
       details = []
-      details << "name=#{thread.name.inspect}" if thread.name
+      details << "name=#{thread.name.inspect}" if thread.respond_to?(:name) && thread.name
       details << "status=#{thread.status.inspect}"
       native = begin
         thread.native_thread_id if thread.respond_to?(:native_thread_id)
