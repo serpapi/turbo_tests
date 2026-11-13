@@ -68,40 +68,6 @@ All notable changes to this project are documented here. The format follows
 
 Measurements: see `docs/benchmarks.md` (`bin/benchmark`, `bin/leak_check`).
 
-## [2.2.6] - unreleased
-
-Fixes-only release for the 2.x line. No new default behaviour apart from the
-hang containment below.
-
-### Fixed
-
-- A subprocess that finished RSpec but never exited used to hang the whole run
-  forever (the `exit` message was only sent on EOF). After `--exit-timeout`
-  seconds (default 60) the process is now asked to dump its threads (`SIGUSR1`,
-  handled by the formatter inside the subprocess), then terminated and killed;
-  the run reports which process and files were involved and exits with status 1.
-  Pass `--exit-timeout 0` to restore the old unbounded wait.
-- Subprocess output is read as binary and rows are scrubbed to valid UTF-8, so
-  non-ASCII output or exception messages no longer crash the reader under a
-  US-ASCII locale (#65) and JSON generation no longer raises on binary strings.
-- All subprocesses share one seed. When the suite enables random ordering itself
-  (`config.order = :random`), the run is reproducible and `Randomized with seed`
-  is printed again (#60); when ordering is defined nothing is printed, and an
-  explicit `--seed` behaves as before.
-- Recorded runtimes are used for every invocation, not only for a bare `spec`
-  argument; parallel_tests decides whether the log has enough data. The log is
-  recorded for whole-suite runs and whenever `--runtime-log` is given (#27).
-- `--fail-fast` now interrupts the subprocesses instead of only the threads
-  reading them; a second `Ctrl-C` while waiting for subprocesses kills them and
-  exits with status 130 instead of a backtrace.
-- A group with no files no longer breaks the exit-status computation.
-
-### Changed
-
-- `parallel_tests` 5.x is allowed (`< 6`).
-- CI runs the matrix on the declared operating systems (the Windows entries
-  never actually ran on Windows) and adds Ruby 3.4.
-
 ## [2.2.5] - 2025-03-10
 
 See https://github.com/serpapi/turbo_tests/releases for earlier releases.
