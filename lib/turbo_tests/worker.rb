@@ -296,6 +296,10 @@ module TurboTests
       }
       unknown = unknown_example_ids(world)
       finished[:unknown_example_ids] = unknown unless unknown.empty?
+      # A spec_helper loaded by the spec files sets this after the worker
+      # reported its configuration.
+      status_file = config.example_status_persistence_file_path
+      finished[:example_status_persistence_file_path] = status_file if status_file
       @finished_rows = [
         {type: "seed", seed: config.seed, seed_used: config.seed_used? ? true : false, worker: @index},
         finished

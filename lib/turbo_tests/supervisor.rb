@@ -519,6 +519,8 @@ module TurboTests
       @scheduler.report(job, duration)
       @exit_codes << row[:exit_code].to_i unless row[:exit_code].nil?
       @unknown_example_ids.concat(Array(row[:unknown_example_ids]).map(&:to_s))
+      status_file = row[:example_status_persistence_file_path]
+      @config_row[:example_status_persistence_file_path] = status_file if status_file && @config_row
       record_runtimes(job, duration, slot.times)
       slot.job = nil
       slot.state = :idle
