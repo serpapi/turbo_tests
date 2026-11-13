@@ -10,20 +10,13 @@ module TurboTests
     COMMAND_TIMEOUT = 5.0
     GEM_FRAME = %r{/gems/([^/]+?)-\d[^/]*/}.freeze
 
-    @proc_root = nil
+    PROC_ROOT = "/proc"
+
     @exit_watchdog_installed = false
 
     module_function
 
-    def proc_root
-      @proc_root || "/proc"
-    end
-
-    def proc_root=(path)
-      @proc_root = path
-    end
-
-    def linux_proc?(root = proc_root)
+    def linux_proc?(root = PROC_ROOT)
       File.directory?(File.join(root, "self")) || File.directory?(File.join(root, "1"))
     end
 
@@ -40,7 +33,7 @@ module TurboTests
     # exit phase, but gets out of the way as soon as every other thread is
     # gone: a normal exit costs at most one 10ms poll.
     def start_exit_watchdog(timeout, label)
-      return nil if timeout.nil? || timeout <= 0 || !Thread.respond_to?(:handle_interrupt)
+      return nil if timeout.nil? || timeout <= 0
 
       grace = timeout / 2.0
       started = Queue.new
@@ -60,7 +53,7 @@ module TurboTests
           report($stderr, "#{label} still alive #{format("%g", grace)}s after finishing RSpec", snapshot) if stuck
         end
       end
-      watchdog.name = "turbo_tests exit watchdog" if watchdog.respond_to?(:name=)
+      watchdog.name = "turbo_tests exit watchdog"
       # A thread that has not entered handle_interrupt yet would be killed
       # right away by Ruby's exit.
       started.pop
@@ -68,13 +61,7 @@ module TurboTests
     end
 
     def backtrace_snapshot
-      snapshot = {}
-      Thread.list.each do |thread|
-        next if thread == Thread.current
-
-        snapshot[thread] = thread.backtrace
-      end
-      snapshot
+      (Thread.list - [Thread.current]).map { |thread| [thread, thread.backtrace] }.to_h
     end
 
     def others_finished?
@@ -123,12 +110,7 @@ module TurboTests
         end
         backtrace ||= []
         backtrace.each { |frame| lines << "    #{frame}" }
-        if thread.status == "sleep"
-          backtrace.each do |frame|
-            match = GEM_FRAME.match(frame)
-            blocked_gems << match[1] if match
-          end
-        end
+        blocked_gems.concat(backtrace.map { |frame| frame[GEM_FRAME, 1] }.compact) if thread.status == "sleep"
       end
       lines << "  gems in blocked threads: #{blocked_gems.uniq.join(", ")}" unless blocked_gems.empty?
       lines << "  live objects: #{object_counts}"
@@ -139,7 +121,7 @@ module TurboTests
 
     def thread_header(thread)
       details = []
-      details << "name=#{thread.name.inspect}" if thread.respond_to?(:name) && thread.name
+      details << "name=#{thread.name.inspect}" if thread.name
       details << "status=#{thread.status.inspect}"
       native = begin
         thread.native_thread_id if thread.respond_to?(:native_thread_id)
@@ -166,7 +148,7 @@ module TurboTests
     end
 
     def open_fds(pid)
-      dir = File.join(proc_root, pid == Process.pid ? "self" : pid.to_s, "fd")
+      dir = File.join(PROC_ROOT, pid == Process.pid ? "self" : pid.to_s, "fd")
       if File.directory?(dir)
         entries = Dir.entries(dir).reject { |name| name.start_with?(".") }.sort_by(&:to_i)
         return ["open fds: #{entries.map { |fd| "#{fd}->#{readlink(File.join(dir, fd))}" }.join(" ")}"]
@@ -205,7 +187,7 @@ module TurboTests
       (["--- #{title}"] + lines.map { |line| "  #{line}" }).join("\n")
     end
 
-    def process_status(pid, root = proc_root)
+    def process_status(pid, root = PROC_ROOT)
       dir = File.join(root, pid.to_s)
       if File.directory?(dir)
         lines = []
@@ -226,7 +208,7 @@ module TurboTests
 
     # Per-thread state and wait channel: D-state or a stable wchan points at
     # the kernel, "S" + futex_wait at a lock.
-    def task_states(pid, root = proc_root)
+    def task_states(pid, root = PROC_ROOT)
       dir = File.join(root, pid.to_s, "task")
       return [] unless File.directory?(dir)
 
@@ -239,7 +221,7 @@ module TurboTests
       end
     end
 
-    def group_members(pgid, root = proc_root)
+    def group_members(pgid, root = PROC_ROOT)
       if linux_proc?(root)
         members = []
         each_pid(root) do |pid|
@@ -261,7 +243,7 @@ module TurboTests
 
     # Which processes hold the other end of one of our pipes: proves (or
     # disproves) "a descendant keeps the pipe open".
-    def pipe_holders(io, root = proc_root)
+    def pipe_holders(io, root = PROC_ROOT)
       return [] if io.nil? || io.closed?
 
       if linux_proc?(root)
@@ -291,7 +273,7 @@ module TurboTests
       lsof_pipe_holders(io)
     end
 
-    def pipe_inode(io, root = proc_root)
+    def pipe_inode(io, root = PROC_ROOT)
       link = readlink(File.join(root, "self", "fd", io.fileno.to_s))
       link && link[/\Apipe:\[(\d+)\]\z/, 1]
     end

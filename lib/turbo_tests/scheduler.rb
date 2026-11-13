@@ -45,7 +45,7 @@ module TurboTests
 
     # [[files of group 1], [files of group 2], ...]
     def static_groups
-      group_indexes.map { |group| group.flat_map { |i| @entries[i] } }
+      group_indexes.map { |group| entries_at(group) }
     end
 
     # Dynamic mode hands out the head of the queue. Static mode (without
@@ -129,7 +129,7 @@ module TurboTests
           groups.each_with_index do |group, index|
             next if group.empty?
 
-            jobs << new_job(group.flat_map { |i| @entries[i] }, group.inject(0.0) { |s, i| s + @weights[i] }, index + 1)
+            jobs << new_job(entries_at(group), group.inject(0.0) { |s, i| s + @weights[i] }, index + 1)
           end
           @selected_entries_count = @entries.size
           return jobs
@@ -149,26 +149,27 @@ module TurboTests
       jobs = []
       chunk = []
       chunk_weight = 0.0
+      flush = lambda do
+        jobs << new_job(entries_at(chunk), chunk_weight) unless chunk.empty?
+        chunk = []
+        chunk_weight = 0.0
+      end
       ordered.each do |i|
         if chunkable?(i)
           chunk << i
           chunk_weight += @weights[i]
-          if chunk_weight >= @chunk_target
-            jobs << new_job(chunk.flat_map { |c| @entries[c] }, chunk_weight)
-            chunk = []
-            chunk_weight = 0.0
-          end
+          flush.call if chunk_weight >= @chunk_target
         else
-          unless chunk.empty?
-            jobs << new_job(chunk.flat_map { |c| @entries[c] }, chunk_weight)
-            chunk = []
-            chunk_weight = 0.0
-          end
+          flush.call
           jobs << new_job(@entries[i], @weights[i])
         end
       end
-      jobs << new_job(chunk.flat_map { |c| @entries[c] }, chunk_weight) unless chunk.empty?
+      flush.call
       jobs
+    end
+
+    def entries_at(indexes)
+      indexes.flat_map { |i| @entries[i] }
     end
 
     def chunkable?(index)

@@ -138,8 +138,9 @@ module TurboTests
       nil
     end
 
-    def self.monotonic
-      Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    def self.seed_from(env)
+      seed = env["TURBO_TESTS_SEED"].to_s
+      seed =~ /\A\d+\z/ ? seed.to_i : nil
     end
 
     def initialize(env = ENV, booted: false, jobs: nil)
@@ -150,7 +151,7 @@ module TurboTests
       @verbose = env["TURBO_TESTS_VERBOSE"] == "1"
       timeout = env["TURBO_TESTS_EXIT_TIMEOUT"].to_s
       @exit_timeout = timeout =~ /\A\d+(\.\d+)?\z/ ? timeout.to_f : 60.0
-      @seed = env["TURBO_TESTS_SEED"].to_s =~ /\A\d+\z/ ? env["TURBO_TESTS_SEED"].to_i : nil
+      @seed = Worker.seed_from(env)
       @deprecation_sink = nil
       @ran_before_suite_hooks = []
       @suite_hooks_failed = false
@@ -239,8 +240,9 @@ module TurboTests
       before = RSpec.world.wants_to_quit
       config.with_suite_hooks do
         @suite_hooks_failed = !before && RSpec.world.wants_to_quit
-        @ran_before_suite_hooks = (before_suite_hooks || []).dup
-        warn_unknown_hooks if before_suite_hooks.nil?
+        hooks = before_suite_hooks
+        warn_unknown_hooks unless hooks
+        @ran_before_suite_hooks = hooks.to_a.dup
         job = first_job
         # Not Kernel#loop: its frame shows in failure backtraces on rspec-core 3.10.
         while job
@@ -262,7 +264,7 @@ module TurboTests
     end
 
     def prepare(job)
-      @job_started = Worker.monotonic
+      @job_started = Diagnostics.monotonic
       world = RSpec.world
       config = RSpec.configuration
       world.wants_to_quit = false
@@ -311,7 +313,7 @@ module TurboTests
         type: "job_finished",
         job_id: job[:id],
         exit_code: exit_code,
-        duration: Worker.monotonic - @job_started,
+        duration: Diagnostics.monotonic - @job_started,
         files: job[:files],
         example_count: count,
         worker: @index
@@ -465,7 +467,6 @@ module TurboTests
       @warned_hooks = true
       $stderr.puts "turbo_tests: cannot see RSpec's before(:suite) hooks (rspec-core #{RSpec::Core::Version::STRING}); " \
         "hooks registered by spec files loaded in later jobs will not run"
-      nil
     end
 
     def read_job

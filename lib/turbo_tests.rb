@@ -26,7 +26,5 @@ require "turbo_tests/supervisor"
 require "turbo_tests/runner"
 
 module TurboTests
-  Error = Class.new(StandardError) unless const_defined?(:Error, false)
-
   autoload :CLI, "turbo_tests/cli"
 end

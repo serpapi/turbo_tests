@@ -12,12 +12,8 @@ module TurboTests
       RbConfig::CONFIG["host_os"] =~ /mswin|mingw|cygwin/ ? true : false
     end
 
-    def self.mri?
-      !defined?(RUBY_ENGINE) || RUBY_ENGINE == "ruby"
-    end
-
     def self.fork_supported?
-      mri? && !windows? && Process.respond_to?(:fork)
+      RUBY_ENGINE == "ruby" && !windows? && Process.respond_to?(:fork)
     end
 
     # Workers get their own process group only when we are not attached to
@@ -83,7 +79,7 @@ module TurboTests
     end
 
     class Base
-      attr_reader :workers, :options
+      attr_reader :workers
       attr_accessor :first_env_number
 
       def initialize(options, workers:, env_base:)

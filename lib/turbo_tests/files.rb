@@ -29,7 +29,7 @@ module TurboTests
 
       inputs = options.files.empty? ? [default_path] : options.files
       selectors = selectors_by_file(inputs)
-      config.files_or_directories_to_run = inputs.map { |input| strip_selector(input) }.uniq
+      config.files_or_directories_to_run = inputs.map { |input| path_of(input) }.uniq
 
       config.files_to_run.uniq.map do |file|
         selectors[file] || [relative(file)]
@@ -42,17 +42,9 @@ module TurboTests
 
     # "spec/a_spec.rb:12" / "spec/a_spec.rb[1:2]" => "spec/a_spec.rb"
     def path_of(argument)
-      strip_selector(argument.to_s)
-    end
-
-    def strip_selector(argument)
-      if (match = LOCATION.match(argument))
-        match[1]
-      elsif (match = IDS.match(argument))
-        match[1]
-      else
-        argument
-      end
+      argument = argument.to_s
+      match = LOCATION.match(argument) || IDS.match(argument)
+      match ? match[1] : argument
     end
 
     def relative(path)

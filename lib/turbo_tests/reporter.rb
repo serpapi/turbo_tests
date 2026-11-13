@@ -10,7 +10,7 @@ require "rspec/core"
 require_relative "fake_example"
 
 module TurboTests
-  Error = Class.new(StandardError) unless const_defined?(:Error, false)
+  class Error < StandardError; end
 
   # Replays the rows workers emit into real RSpec formatters in the parent
   # process and owns everything printed once per run: the banner, run options,
@@ -74,11 +74,8 @@ module TurboTests
       private
 
       def duplicate_rerun_locations
-        @duplicate_rerun_locations ||= begin
-          counts = Hash.new(0)
-          examples.each { |example| counts[example.location_rerun_argument] += 1 }
-          Set.new(counts.select { |_location, count| count > 1 }.keys)
-        end
+        @duplicate_rerun_locations ||=
+          examples.group_by(&:location_rerun_argument).select { |_location, group| group.size > 1 }.keys.to_set
       end
     end
 
@@ -254,7 +251,7 @@ module TurboTests
 
     attr_reader :examples, :failed_examples, :pending_examples, :messages, :load_time,
                 :errors_outside_of_examples_count, :worker_errors, :seed
-    attr_writer :load_time, :fail_fast
+    attr_writer :fail_fast
     attr_accessor :print_failed_group, :worker_files
 
     def initialize(start_time, seed, seed_used, out: $stdout, err: $stderr)
@@ -483,7 +480,7 @@ module TurboTests
       groups = groups_by_worker.to_a
       groups = groups.select { |worker, _files| @failed_workers.include?(worker) } if @worker_attribution
       groups.sort_by { |worker, _files| worker.to_s.rjust(10, "0") }.map do |worker, files|
-        "Group that failed (worker #{worker}): #{Array(files).join(" ")}"
+        "Group that failed (worker #{worker}): #{files_text(files)}"
       end
     end
 
@@ -570,7 +567,7 @@ module TurboTests
     def failure_row?(row)
       case row[:type].to_s
       when "example_failed" then true
-      when "message" then ERROR_OUTSIDE_OF_EXAMPLES =~ row[:message].to_s ? true : false
+      when "message" then ERROR_OUTSIDE_OF_EXAMPLES.match?(row[:message].to_s)
       else false
       end
     end
@@ -608,8 +605,7 @@ module TurboTests
 
     def drain_queues
       while @owner.nil? && !@queues.empty?
-        worker, rows = @queues.first
-        @queues.delete(worker)
+        worker, rows = @queues.shift
         rows.each { |row| show(worker, row) }
       end
     end
@@ -634,8 +630,7 @@ module TurboTests
       close_open_groups(@owner) if @owner
       @owner = nil
       until @queues.empty?
-        worker, rows = @queues.first
-        @queues.delete(worker)
+        worker, rows = @queues.shift
         rows.each { |row| show(worker, row) }
         close_open_groups(worker)
         @owner = nil

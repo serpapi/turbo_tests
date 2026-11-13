@@ -22,12 +22,8 @@ module TurboTests
     # Returns [path, {relative_path => seconds}] for the first existing
     # candidate, or [nil, {}].
     def load_first(paths)
-      Array(paths).each do |path|
-        next unless File.file?(path)
-
-        return [path, parse(File.read(path))]
-      end
-      [nil, {}]
+      path = Array(paths).find { |candidate| File.file?(candidate) }
+      path ? [path, parse(File.read(path))] : [nil, {}]
     rescue SystemCallError, IOError => e
       $stderr.puts "turbo_tests: could not read runtime log: #{e.message}"
       [nil, {}]
@@ -67,12 +63,12 @@ module TurboTests
     def save(path, times)
       existing = File.file?(path) ? parse(File.read(path)) : {}
       merged = existing.merge(stringify(times))
-      merged.delete_if { |file, _| !File.exist?(file) }
+      merged.keep_if { |file, _| File.exist?(file) }
 
       FileUtils.mkdir_p(File.dirname(path))
       tmp = "#{path}.#{Process.pid}.tmp"
       File.open(tmp, "w") do |io|
-        merged.keys.sort.each { |file| io.puts("#{file}:#{format_seconds(merged[file])}") }
+        merged.sort.each { |file, seconds| io.puts("#{file}:#{format_seconds(seconds)}") }
       end
       File.rename(tmp, path)
       true
@@ -87,9 +83,7 @@ module TurboTests
     end
 
     def stringify(times)
-      result = {}
-      times.each { |file, seconds| result[normalize(file.to_s)] = seconds.to_f }
-      result
+      times.map { |file, seconds| [normalize(file.to_s), seconds.to_f] }.to_h
     end
 
     def format_seconds(seconds)

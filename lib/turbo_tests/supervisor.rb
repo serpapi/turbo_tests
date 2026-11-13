@@ -46,7 +46,7 @@ module TurboTests
 
     IoEntry = Struct.new(:slot, :kind, :buffer, :reader)
 
-    attr_reader :config_row, :total_examples, :runtimes, :slots, :unknown_example_ids
+    attr_reader :config_row, :runtimes, :unknown_example_ids
     attr_accessor :scheduler
 
     def initialize(pool, scheduler, reporter, options, job_args: [], out: $stdout, err: $stderr)
@@ -107,9 +107,7 @@ module TurboTests
         @aborted = true
       end
       register_ios
-      until boot_complete?(wait_for_config)
-        iterate
-      end
+      iterate until boot_complete?(wait_for_config)
       self
     end
 
@@ -140,7 +138,7 @@ module TurboTests
       print_verbose
       if @aborted
         abort_all
-      elsif @pool.respond_to?(:launch_job)
+      elsif command_pool?
         launch_commands
       else
         @slots.each { |slot| dispatch(slot) if slot.state == :ready }
@@ -178,26 +176,21 @@ module TurboTests
     end
 
     def next_timeout
-      now = monotonic
-      deadlines = @slots.flat_map { |slot| [slot.deadline, slot.drain_deadline] }.compact
-      deadlines << @preloader_deadline if @preloader_deadline
-      deadlines << @control_drain_deadline if @control_drain_deadline
-      nearest = deadlines.min
-      timeout = POLL_INTERVAL
-      timeout = [[nearest - now, 0].max, timeout].min if nearest
-      timeout
+      deadlines = @slots.flat_map { |slot| [slot.deadline, slot.drain_deadline] }
+      deadlines.push(@preloader_deadline, @control_drain_deadline)
+      nearest = deadlines.compact.min
+      nearest ? [[nearest - monotonic, 0].max, POLL_INTERVAL].min : POLL_INTERVAL
     end
 
     def boot_complete?(wait_for_config)
-      return true if @aborted
-      return true if @slots.all? { |slot| slot_done?(slot) } && pool_settled?
+      return true if @aborted || finished?
 
       known = !@pool.first_env_number.nil?
       return true if known && (!wait_for_config || !@config_row.nil?)
 
       answering = fork_pool? ? @preloader_settled : @slots.reject { |slot| slot.state == :pending }.all?(&:reaped?)
       # The config row comes from the preloader or from worker 1 only.
-      answering ||= !fork_pool? && @config_row.nil? && @slots.first && @slots.first.reaped?
+      answering ||= !fork_pool? && @config_row.nil? && @slots.first&.reaped?
       if answering
         # Nobody is left to answer (the probing worker or the preloader died).
         @aborted = true
@@ -222,9 +215,7 @@ module TurboTests
     end
 
     def pool_settled?
-      return true unless fork_pool?
-
-      @preloader_settled
+      !fork_pool? || @preloader_settled
     end
 
     def fork_pool?

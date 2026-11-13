@@ -43,8 +43,7 @@ module TurboTests
       private
 
       def line(row)
-        json = JSON.generate(row)
-        @prefix ? "#{@prefix}#{json}\n" : "#{json}\n"
+        "#{@prefix}#{Protocol.encode(row)}"
       end
     end
 

@@ -5,8 +5,6 @@ require "json"
 module TurboTests
   # Glue: Files -> RuntimeLog -> Scheduler -> Pool -> Supervisor -> exit status.
   class Runner
-    BUILT_IN_FORMATTERS = %w[p progress d doc documentation j json f failures].freeze
-
     # Accepts Options or the 2.x keyword hash (formatters:, tags:, files:,
     # runtime_log:, verbose:, fail_fast:, count:, seed:, start_time:).
     def self.run(opts = {})
@@ -36,7 +34,7 @@ module TurboTests
       reporter = Reporter.from_config(@options.formatters, @options.start_time, @seed, @options.seed_forced?)
       configure_reporter(reporter)
 
-      _runtime_path, runtimes = RuntimeLog.load_first(RuntimeLog.candidates(@options))
+      runtimes = RuntimeLog.load(RuntimeLog.candidates(@options))
       scheduler = build_scheduler(entries, runtimes)
       workers = [@options.workers.to_i, scheduler.size].min
       return run_without_workers(reporter, scheduler) if workers < 1
@@ -185,7 +183,7 @@ module TurboTests
     end
 
     def expected_example_count(scheduler)
-      custom = @options.formatters.any? { |formatter| !BUILT_IN_FORMATTERS.include?(formatter[:name].to_s) }
+      custom = @options.formatters.any? { |formatter| !Reporter::BUILT_IN_FORMATTERS.key?(formatter[:name].to_s) }
       return nil unless custom
 
       Reporter.count_examples(scheduler.files, @job_args)
@@ -211,7 +209,7 @@ module TurboTests
     # in the number of examples and would serialise the workers on the lock
     # (1.1 s per write at 127k recorded examples). Command-pool workers are
     # plain rspec processes and write the file themselves.
-    def persist_example_statuses(reporter, config_row, unknown_example_ids = [])
+    def persist_example_statuses(reporter, config_row, unknown_example_ids)
       return if @pool_name == :command || config_row.nil? || config_row[:dry_run]
 
       path = config_row[:example_status_persistence_file_path]

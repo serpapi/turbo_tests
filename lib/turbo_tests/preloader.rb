@@ -50,7 +50,7 @@ module TurboTests
         return nil
       end
 
-      seed = env["TURBO_TESTS_SEED"].to_s =~ /\A\d+\z/ ? env["TURBO_TESTS_SEED"].to_i : nil
+      seed = Worker.seed_from(env)
       @kernel_seeded = Worker.kernel_seeded?
       Worker.apply_seed(seed, initial_seed)
       write(Worker.config_row(silence))
@@ -89,8 +89,9 @@ module TurboTests
     def fork_workers(first)
       @pids = {}
       open_fds = @worker_fds.dup
+      numbers = EnvNumber.numbers(first, @worker_fds.size)
       @worker_fds.each_with_index do |fds, index|
-        number = index.zero? ? first.to_s : (index + 1).to_s
+        number = numbers[index]
         pid = Process.fork do
           worker(index + 1, fds, open_fds - [fds], number)
         end

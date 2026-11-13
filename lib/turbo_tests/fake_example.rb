@@ -26,9 +26,7 @@ module TurboTests
       def class_for(class_name)
         @classes[class_name] ||= begin
           klass = Class.new(FakeException)
-          klass.define_singleton_method(:name) { class_name }
-          klass.define_singleton_method(:to_s) { class_name }
-          klass.define_singleton_method(:inspect) { class_name }
+          %i[name to_s inspect].each { |method| klass.define_singleton_method(method) { class_name } }
           klass
         end
       end
@@ -41,14 +39,6 @@ module TurboTests
       @backtrace = backtrace.is_a?(Array) ? backtrace.map(&:to_s) : nil
       @cause = cause
       super(@fake_message)
-    end
-
-    def message
-      @fake_message
-    end
-
-    def to_s
-      @fake_message
     end
 
     def inspect

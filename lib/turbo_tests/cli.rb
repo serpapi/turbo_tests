@@ -36,14 +36,14 @@ module TurboTests
     # Builds Options from argv without side effects (no requires, no exit).
     def parse
       options = Options.new(start_time: RSpec::Core::Time.now)
-      argv, passthrough = split_passthrough(@argv)
+      argv, rspec_args, files = split_passthrough(@argv)
       argv.shift if argv.first == "rspec"
       @forwarded = []
 
       parser(options).parse!(argv)
 
-      options.files = argv + passthrough[:files]
-      options.rspec_args = parallel_opts_args(passthrough[:args]) + passthrough[:args]
+      options.files = argv + files
+      options.rspec_args = parallel_opts_args(rspec_args) + rspec_args
       options.rspec_args.concat(Shellwords.split(options.test_options)) if options.test_options
       options.rspec_args.concat(@forwarded)
       options.workers ||= Options.default_workers
@@ -53,17 +53,22 @@ module TurboTests
 
     private
 
+    # `own options -- rspec options -- files`
     def split_passthrough(argv)
-      index = argv.index("--")
-      return [argv, {args: [], files: []}] unless index
+      own, rest = split_at_separator(argv)
+      [own, *split_at_separator(rest)]
+    end
 
-      rest = argv[(index + 1)..-1]
-      files_index = rest.index("--")
-      if files_index
-        [argv[0...index], {args: rest[0...files_index], files: rest[(files_index + 1)..-1]}]
-      else
-        [argv[0...index], {args: rest, files: []}]
-      end
+    def split_at_separator(argv)
+      index = argv.index("--")
+      index ? [argv[0...index], argv[(index + 1)..-1]] : [argv, []]
+    end
+
+    def positive_integer(value, default)
+      number = Integer(value)
+      number < 1 ? default : number
+    rescue ArgumentError, TypeError
+      default
     end
 
     def parser(options)
@@ -113,12 +118,7 @@ module TurboTests
         end
 
         opts.on("--fail-fast=[N]", "Stop dispatching and interrupt workers after N failures (default 1)") do |n|
-          n = begin
-            Integer(n)
-          rescue ArgumentError, TypeError
-            nil
-          end
-          options.fail_fast = n.nil? || n < 1 ? 1 : n
+          options.fail_fast = positive_integer(n, 1)
         end
 
         opts.on("--pattern PATTERN", "Load files matching pattern (rspec --pattern)") do |pattern|
@@ -199,12 +199,7 @@ module TurboTests
         end
 
         opts.on("--profile=[N]", "Show the N slowest examples and groups (default 10)") do |n|
-          n = begin
-            Integer(n)
-          rescue ArgumentError, TypeError
-            nil
-          end
-          options.profile = n.nil? || n < 1 ? 10 : n
+          options.profile = positive_integer(n, 10)
         end
 
         opts.on("--only-failures", "Run only examples that failed last time (rspec --only-failures)") do
@@ -247,7 +242,7 @@ module TurboTests
     end
 
     def parallel_opts_args(rspec_args)
-      return [] if rspec_args.any? { |arg| arg == "-O" || arg.start_with?("--options") || arg =~ /\A-O./ }
+      return [] if rspec_args.any? { |arg| arg.start_with?("--options", "-O") }
 
       file = PARALLEL_OPTS_FILES.detect { |f| File.file?(f) }
       file ? ["--options", file] : []
@@ -269,7 +264,6 @@ module TurboTests
 
       def initialize(options)
         @options = options
-        @warned = false
         @loaded = false
       end
 
@@ -370,7 +364,7 @@ module TurboTests
           end
           @rake_ok = true
         rescue StandardError, ScriptError, SystemExit => e
-          warn_once("turbo_tests: skipping rake hooks (#{e.class}: #{e.message})")
+          $stderr.puts "turbo_tests: skipping rake hooks (#{e.class}: #{e.message})"
         ensure
           ARGV.replace(saved_argv)
         end
@@ -384,13 +378,6 @@ module TurboTests
         yield
       ensure
         Dir.chdir(original_dir) if original_dir && Dir.pwd != original_dir
-      end
-
-      def warn_once(message)
-        return if @warned
-
-        @warned = true
-        $stderr.puts message
       end
     end
   end
