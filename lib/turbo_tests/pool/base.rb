@@ -32,7 +32,10 @@ module TurboTests
     end
 
     def self.resolve(options)
-      (options.pool || :command).to_sym
+      pool = (options.pool || :command).to_sym
+      raise Error, "unknown pool #{pool}; use command, fork or spawn" unless [:command, :fork, :spawn].include?(pool)
+
+      pool
     end
 
     def self.class_for(name)

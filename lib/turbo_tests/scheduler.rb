@@ -204,7 +204,7 @@ module TurboTests
 
       totals = Array.new(count, 0.0)
       sort_by_weight(indexes).each do |i|
-        target = (0...count).min_by { |g| [totals[g], g] }
+        target = (0...count).min_by { |g| [totals[g], groups[g].size, g] }
         groups[target] << i
         totals[target] += @weights[i]
       end

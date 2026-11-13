@@ -105,6 +105,13 @@ RSpec.describe TurboTests::Scheduler do
       expect(scheduler.static_groups).to eq([["l"], ["s1", "s2", "s3"]])
     end
 
+    it "spreads files that all weigh nothing instead of putting them in one group" do
+      zero = {"a" => 0.0, "b" => 0.0, "c" => 0.0, "d" => 0.0}
+      scheduler = described_class.new(entries("a", "b", "c", "d"), zero, workers: 2, mode: :static)
+
+      expect(scheduler.static_groups.map(&:size)).to eq([2, 2])
+    end
+
     let(:runtimes) { {"a" => 7.0, "b" => 6.0, "c" => 5.0, "d" => 4.0, "e" => 3.0, "f" => 2.0, "g" => 2.0} }
     let(:files) { entries("g", "f", "e", "d", "c", "b", "a") }
 

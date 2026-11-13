@@ -10,7 +10,36 @@ RSpec.describe "scheduling, runtime log and run options" do
     plain(stdout).scan(/^suite hooks (\d)$|^late suite hook$/).map { |(number)| number || "late" }
   end
 
-  it "records per-file runtimes after the run in parallel_tests' format" do
+  LifecycleHelper::POOLS.each do |pool|
+    it "records per-file runtimes after the run in parallel_tests' format (--pool #{pool})" do
+      result = turbo_tests("--pool", pool, "-n", "2", "--runtime-log", runtime_log, dir)
+
+      expect(result.exitstatus).to eq(0), result.to_s
+      lines = File.read(runtime_log).lines.map(&:chomp)
+      expect(lines.map { |line| line.split(":").first }).to eq(files.sort)
+      expect(lines).to all(match(/\A[^:]+:\d+\.\d+\z/))
+    end
+
+    it "runs the slowest recorded file first (--pool #{pool})" do
+      File.write(runtime_log, files.map { |file| "#{file}:#{file.include?("file3") ? 9 : 2}\n" }.join)
+
+      result = turbo_tests("--pool", pool, "-n", "1", "-f", "d", "--runtime-log", runtime_log, "--no-runtime-log", dir)
+
+      expect(result.exitstatus).to eq(0), result.to_s
+      expect(examples_in_order(result.stdout).first).to eq("3")
+    end
+  end
+
+  it "keeps the recorded times when a filter leaves no example to run" do
+    File.write(runtime_log, files.map { |file| "#{file}:5.0\n" }.join)
+
+    result = turbo_tests("-n", "2", "--runtime-log", runtime_log, "--tag", "no_such_tag", dir)
+
+    expect(result.exitstatus).to eq(0), result.to_s
+    expect(File.read(runtime_log).lines.map(&:chomp)).to eq(files.sort.map { |file| "#{file}:5.0" })
+  end
+
+  it "records per-file runtimes after the run in the default pool" do
     result = turbo_tests("-n", "2", "--runtime-log", runtime_log, dir)
 
     expect(result.exitstatus).to eq(0), result.to_s
@@ -23,15 +52,6 @@ RSpec.describe "scheduling, runtime log and run options" do
     turbo_tests("-n", "2", "--runtime-log", runtime_log, "--no-runtime-log", dir)
 
     expect(File.exist?(runtime_log)).to be(false)
-  end
-
-  it "runs the slowest recorded file first" do
-    File.write(runtime_log, files.map { |file| "#{file}:#{file.include?("file3") ? 9 : 2}\n" }.join)
-
-    result = turbo_tests("-n", "1", "-f", "d", "--runtime-log", runtime_log, "--no-runtime-log", dir)
-
-    expect(result.exitstatus).to eq(0), result.to_s
-    expect(examples_in_order(result.stdout).first).to eq("3")
   end
 
   it "splits into static groups and runs only the selected ones with --only-group" do

@@ -925,11 +925,14 @@ module TurboTests
 
     # Single-file jobs record their own wall time; packed jobs split theirs
     # by the files' example run times. Jobs with line or id selectors ran a
-    # subset of their file and are not recorded.
+    # subset of their file and are not recorded. Neither is a file in which
+    # no example ran (--tag, --only-failures): it keeps the time it had.
     def record_runtimes(job, duration, times)
       return if job.files.any? { |file| Files.path_of(file) != file }
 
-      files = job.files.map { |file| RuntimeLog.normalize(file) }.uniq
+      files = job.files.map { |file| RuntimeLog.normalize(file) }.uniq.select { |file| ran?(times, file) }
+      return if files.empty?
+
       if files.size == 1
         @runtimes[files.first] = duration
         return
@@ -945,10 +948,18 @@ module TurboTests
     # Example ids are relative to the worker's directory. That is not the
     # parent's when RSPEC_EXECUTABLE changes it, so fall back to a suffix match.
     def time_of(times, file)
-      return times[file].to_f if times.key?(file)
-
-      key = times.keys.select { |path| file.end_with?("/#{path}") }.max_by(&:length)
+      key = time_key(times, file)
       key ? times[key].to_f : 0.0
+    end
+
+    def ran?(times, file)
+      !time_key(times, file).nil?
+    end
+
+    def time_key(times, file)
+      return file if times.key?(file)
+
+      times.keys.select { |path| file.end_with?("/#{path}") }.max_by(&:length)
     end
 
     # ---- end of run -------------------------------------------------------
