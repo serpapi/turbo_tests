@@ -6,7 +6,9 @@ RSpec.describe TurboTests::Pool do
     expect { described_class.resolve(options) }.to raise_error(TurboTests::Error, /unknown pool auto/)
   end
 
-  it "splits quoted RSPEC_EXECUTABLE paths with spaces safely" do
+  it "splits quoted RSPEC_EXECUTABLE paths with spaces safely on POSIX" do
+    allow(TurboTests::Pool).to receive(:windows?).and_return(false)
+
     cmd = TurboTests::Pool::Command.rspec_command("RSPEC_EXECUTABLE" => "'/path with spaces/rspec' --color")
 
     expect(cmd).to eq(["/path with spaces/rspec", "--color"])
