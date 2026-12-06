@@ -2,6 +2,7 @@
 
 require "json"
 require "stringio"
+require "tmpdir"
 require_relative "../reporter/support/reporter_helpers"
 
 RSpec.describe TurboTests::Reporter do
@@ -699,6 +700,41 @@ RSpec.describe TurboTests::Reporter do
       quiet.report(0) { |r| r.handle(type: "message", message: "hello from a worker") }
 
       expect(text).to eq("hello from a worker\nNo examples found.\nsummary: 0 examples, 0 failures\n")
+    end
+
+    it "closes already-opened output files when a later formatter raises" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "out.txt")
+        opened = nil
+        allow_any_instance_of(described_class).to receive(:open_output).and_wrap_original do |orig, file|
+          opened = orig.call(file)
+        end
+
+        expect {
+          described_class.from_config(
+            [{name: "progress", outputs: [path]}, {name: "NoSuchFormatter", outputs: ["-"]}],
+            Time.now, 123, false
+          )
+        }.to raise_error(TurboTests::Error)
+
+        expect(opened).to be_closed
+      end
+    end
+
+    it "closes opened output files on finish" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "out.txt")
+        opened = nil
+        allow_any_instance_of(described_class).to receive(:open_output).and_wrap_original do |orig, file|
+          opened = orig.call(file)
+        end
+
+        rep = described_class.from_config([{name: "progress", outputs: [path]}], Time.now, 123, false)
+        rep.report(0) { nil }
+
+        expect(opened).to be_closed
+        expect(File.read(path)).to include("0 examples, 0 failures")
+      end
     end
   end
 

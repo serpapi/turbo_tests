@@ -50,7 +50,8 @@ module TurboTests
       saved = env.key?("TEST_ENV_NUMBER") ? env["TEST_ENV_NUMBER"] : :unset
       env["TEST_ENV_NUMBER"] = value
       config = rails.application.config.database_configuration
-      primary(config && config["test"])
+      env_name = rails.respond_to?(:env) && rails.env && !rails.env.to_s.empty? ? rails.env.to_s : "test"
+      primary(config && config[env_name])
     rescue StandardError => e
       raise Ambiguous, format(MESSAGE, e.class, e.message)
     ensure

@@ -106,7 +106,8 @@ module TurboTests
         nil
       end
       base.configurations = configuration if configuration && base.respond_to?(:configurations=)
-      base.establish_connection(:test)
+      env_name = rails.respond_to?(:env) && rails.env && !rails.env.to_s.empty? ? rails.env.to_sym : :test
+      base.establish_connection(env_name)
     end
 
     # SimpleCov 0.x has SimpleCov.running; 1.x dropped it. Both record the

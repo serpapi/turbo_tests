@@ -82,16 +82,21 @@ module TurboTests
     def self.from_config(formatter_config, start_time, seed, seed_used, out: $stdout, err: $stderr)
       reporter = new(start_time, seed, seed_used, out: out, err: err)
 
-      formatter_config.each do |config|
-        name, outputs = config.values_at(:name, :outputs)
-        formatter_class = formatter_class(name)
+      begin
+        formatter_config.each do |config|
+          name, outputs = config.values_at(:name, :outputs)
+          formatter_class = formatter_class(name)
 
-        streams = Array(outputs).map do |filename|
-          filename == "-" ? out : reporter.open_output(filename)
+          streams = Array(outputs).map do |filename|
+            filename == "-" ? out : reporter.open_output(filename)
+          end
+          streams = [out] if streams.empty?
+
+          reporter.add(formatter_class, streams)
         end
-        streams = [out] if streams.empty?
-
-        reporter.add(formatter_class, streams)
+      rescue Exception # rubocop:disable Lint/RescueException
+        reporter.close_opened_outputs
+        raise
       end
 
       reporter
@@ -187,7 +192,7 @@ module TurboTests
 
     def self.rspec_command
       executable = ENV["RSPEC_EXECUTABLE"]
-      return executable.split if executable && !executable.strip.empty?
+      return Pool::Command.split_executable(executable) if executable && !executable.strip.empty?
 
       [RbConfig.ruby, Gem.bin_path("rspec-core", "rspec")]
     rescue Gem::Exception, LoadError
@@ -252,7 +257,7 @@ module TurboTests
     attr_reader :examples, :failed_examples, :pending_examples, :messages, :load_time,
                 :errors_outside_of_examples_count, :worker_errors, :seed
     attr_writer :fail_fast
-    attr_accessor :print_failed_group, :worker_files
+    attr_accessor :print_failed_group, :worker_files, :auto_flush
 
     def initialize(start_time, seed, seed_used, out: $stdout, err: $stderr)
       @out = out
@@ -291,6 +296,8 @@ module TurboTests
       @owner = nil
       @queues = {}
       @open_groups = {}
+      @registered_spec_files = Set.new
+      @auto_flush = true
     end
 
     def add(name, outputs)
@@ -309,6 +316,20 @@ module TurboTests
       file = File.open(filename, "w")
       @opened_outputs << file
       file
+    end
+
+    def close_opened_outputs
+      @opened_outputs.each do |file|
+        begin
+          next if file.closed?
+
+          file.flush
+          file.close
+        rescue IOError, SystemCallError
+          nil
+        end
+      end
+      @opened_outputs.clear
     end
 
     # Tags given to the turbo_tests CLI (`-t focus`, `-t ~slow`); announced
@@ -383,8 +404,12 @@ module TurboTests
         process(row)
       end
 
-      @out.flush if @out.respond_to?(:flush)
+      @out.flush if @auto_flush && @out.respond_to?(:flush)
       type == "example_failed" ? :failure : nil
+    end
+
+    def flush
+      @out.flush if @out.respond_to?(:flush)
     end
 
     # The `config` row (RSpec configuration of the workers, before turbo_tests
@@ -514,7 +539,7 @@ module TurboTests
       print_failed_groups
     ensure
       delegate(:close, RSpec::Core::Notifications::NullNotification)
-      @opened_outputs.each { |file| file.flush unless file.closed? }
+      close_opened_outputs
     end
 
     protected
@@ -688,7 +713,9 @@ module TurboTests
     def register_spec_file(example)
       file = example.example_group && example.example_group.file_path
       return unless file
+      return if @registered_spec_files.include?(file)
 
+      @registered_spec_files << file
       configuration = RSpec.configuration
       return unless configuration.respond_to?(:loaded_spec_files)
 

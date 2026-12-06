@@ -141,8 +141,23 @@ module TurboTests
     # Workers are reaped by pid. wait2(-1) is avoided: on Ruby 2.7 its
     # SIGCHLD-based implementation loses a child's exit when another thread
     # waits on a specific pid (a Process.detach started by the application).
+    # The parent holds the only write end of @parent_alive and never writes:
+    # readability (EOF) means it exited or was killed while workers still run.
     def reap
-      watch_parent
+      @parent_gone = false
+      kill_deadline = nil
+      chld_r, chld_w = IO.pipe
+      prev_chld = begin
+        trap("CHLD") do
+          begin
+            chld_w.write_nonblock("C")
+          rescue StandardError
+            nil
+          end
+        end
+      rescue ArgumentError
+        nil
+      end
       until @pids.empty?
         reaped = false
         @pids.keys.each do |pid|
@@ -161,41 +176,61 @@ module TurboTests
           write(type: "worker_exited", worker: number, pid: pid,
                 exitstatus: status && status.exitstatus, termsig: status && status.termsig)
         end
-        sleep 0.05 unless reaped || @pids.empty?
+        break if @pids.empty?
+
+        if kill_deadline && Diagnostics.monotonic >= kill_deadline
+          signal_workers("KILL")
+          kill_deadline = nil
+        end
+        next if reaped
+
+        if wait_for_events(chld_r, 0.05)
+          @parent_gone = true
+          signal_workers("TERM")
+          kill_deadline = Diagnostics.monotonic + 5.0
+        end
       end
       @parent_gone ? 1 : 0
+    ensure
+      begin
+        trap("CHLD", prev_chld || "DEFAULT") if prev_chld
+      rescue ArgumentError
+        nil
+      end
+      chld_r.close if chld_r && !chld_r.closed?
+      chld_w.close if chld_w && !chld_w.closed?
     end
 
-    # The parent holds the only write end of this pipe and never writes: EOF
-    # means it exited (or was killed) while workers still run. The workers
-    # are then terminated and reaped by the main loop above.
-    def watch_parent
-      return unless @parent_alive
+    def wait_for_events(chld_r, timeout)
+      ios = [chld_r]
+      parent_open = @parent_alive && !@parent_alive.closed?
+      ios << @parent_alive if parent_open
+      ready = IO.select(ios, nil, nil, timeout)
+      return false unless ready
 
-      Thread.new do
+      if ready[0].include?(chld_r)
         begin
-          IO.select([@parent_alive])
-          @parent_gone = true
-          terminate_orphaned_workers
-        rescue IOError, SystemCallError
+          chld_r.read_nonblock(64, exception: false)
+        rescue IOError
           nil
         end
       end
+      if parent_open && ready[0].include?(@parent_alive)
+        @parent_alive.close
+        return true
+      end
+      false
+    rescue IOError, SystemCallError
+      parent_open
     end
 
-    def terminate_orphaned_workers
-      ["TERM", "KILL"].each do |signal|
-        pids = @pids.keys
-        break if pids.empty?
-
-        pids.each do |pid|
-          begin
-            Process.kill(signal, pid)
-          rescue Errno::ESRCH, Errno::EPERM
-            nil
-          end
+    def signal_workers(signal)
+      @pids.each_key do |pid|
+        begin
+          Process.kill(signal, pid)
+        rescue Errno::ESRCH, Errno::EPERM
+          nil
         end
-        sleep 5 if signal == "TERM"
       end
     end
 

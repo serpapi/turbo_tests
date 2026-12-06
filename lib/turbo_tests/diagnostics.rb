@@ -188,6 +188,7 @@ module TurboTests
     end
 
     def process_status(pid, root = PROC_ROOT)
+      pid = Integer(pid)
       dir = File.join(root, pid.to_s)
       if File.directory?(dir)
         lines = []
@@ -299,6 +300,7 @@ module TurboTests
     def sample(pid)
       return [] unless executable?("sample")
 
+      pid = Integer(pid)
       output = capture(["sample", pid.to_s, "1", "-mayDie", "-file", "/dev/stdout"], COMMAND_TIMEOUT)
       return [] unless output
 
@@ -309,6 +311,7 @@ module TurboTests
     end
 
     def deep_profile(pid)
+      pid = Integer(pid)
       sections = []
       dir = File.join("tmp", "turbo_tests")
       if executable?("perf")

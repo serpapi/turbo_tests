@@ -23,27 +23,48 @@ module TurboTests
     class Error < StandardError; end
 
     class Writer
+      BUFFER_LIMIT = 16_384
+
       attr_reader :io
 
       def initialize(io, prefix = nil)
         @io = io
         @prefix = prefix
+        @buf = +""
+        @last_flush = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       end
 
       def write(row)
-        @io.write(line(row))
-        @io.flush
+        @buf << line(row)
+        flush
+      end
+
+      def write_buffered(row)
+        @buf << line(row)
+        if @buf.bytesize >= BUFFER_LIMIT || (Process.clock_gettime(Process::CLOCK_MONOTONIC) - @last_flush) >= 0.02
+          flush
+        end
       end
 
       def write_all(rows)
-        @io.write(rows.map { |row| line(row) }.join)
-        @io.flush
+        rows.each { |row| @buf << line(row) }
+        flush
+      end
+
+      def flush
+        return if @buf.empty?
+
+        data = @buf
+        @buf = +""
+        @io.write(data)
+        @io.flush unless @io.sync
+        @last_flush = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       end
 
       private
 
       def line(row)
-        "#{@prefix}#{Protocol.encode(row)}"
+        @prefix ? "#{@prefix}#{Protocol.encode(row)}" : Protocol.encode(row)
       end
     end
 
@@ -81,6 +102,8 @@ module TurboTests
 
     # Splits a byte stream into lines without assuming any encoding.
     class LineBuffer
+      NEWLINE = "\n".b.freeze
+
       def initialize
         @buffer = "".b
       end
@@ -93,11 +116,17 @@ module TurboTests
       # Yields every complete line (including its "\n").
       def each_line
         start = 0
-        while (newline = @buffer.index("\n", start))
+        while (newline = @buffer.index(NEWLINE, start))
           yield @buffer.byteslice(start, newline + 1 - start)
           start = newline + 1
         end
-        @buffer = @buffer.byteslice(start, @buffer.bytesize - start) if start > 0
+        return if start == 0
+
+        if start == @buffer.bytesize
+          @buffer.clear
+        else
+          @buffer = @buffer.byteslice(start, @buffer.bytesize - start)
+        end
       end
 
       # The incomplete tail, consumed.
@@ -114,8 +143,10 @@ module TurboTests
 
     # A Hash with symbol keys and a :type, or nil.
     def self.decode(text)
-      text = text.dup.force_encoding(Encoding::UTF_8)
-      text = text.scrub unless text.valid_encoding?
+      unless text.encoding == Encoding::UTF_8 && text.valid_encoding?
+        text = text.dup.force_encoding(Encoding::UTF_8)
+        text = text.scrub unless text.valid_encoding?
+      end
       row = JSON.parse(text, symbolize_names: true)
       row.is_a?(Hash) && row.key?(:type) ? row : nil
     rescue JSON::ParserError

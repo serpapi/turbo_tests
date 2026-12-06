@@ -31,7 +31,7 @@ module TurboTests
       end
       @job_args = job_args(rspec_options)
 
-      reporter = Reporter.from_config(@options.formatters, @options.start_time, @seed, @options.seed_forced?)
+      reporter = Reporter.from_config(@options.formatters, @options.start_time, @seed, @options.seed_forced?, out: @out, err: @err)
       configure_reporter(reporter)
 
       runtimes = RuntimeLog.load(RuntimeLog.candidates(@options))

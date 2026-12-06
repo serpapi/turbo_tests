@@ -34,9 +34,9 @@ module TurboTests
       private
 
       def launch(handle, number, probe)
+        jobs_r = jobs_w = out_r = out_w = rows_r = rows_w = nil
         jobs_r, jobs_w = pipe
         out_r, out_w = pipe
-        rows_r = rows_w = nil
         env = worker_env(handle, number)
         env["TURBO_TESTS_PROBE"] = probe ? "1" : nil
         opts = spawn_options(jobs_r, out_w)
@@ -51,11 +51,7 @@ module TurboTests
           env[Protocol::PREFIX_ENV] = handle.prefix
         end
 
-        begin
-          pid = Process.spawn(env, *COMMAND, opts)
-        ensure
-          [jobs_r, out_w, rows_w].each { |io| close_io(io) }
-        end
+        pid = Process.spawn(env, *COMMAND, opts)
         jobs_w.sync = true
         handle.jobs_io = jobs_w
         handle.out_io = out_r
@@ -64,6 +60,11 @@ module TurboTests
         handle.env = env
         handle.test_env_number = number
         register(handle, pid)
+      rescue Exception # rubocop:disable Lint/RescueException
+        [jobs_w, out_r, rows_r].each { |io| close_io(io) }
+        raise
+      ensure
+        [jobs_r, out_w, rows_w].each { |io| close_io(io) }
       end
     end
   end

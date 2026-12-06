@@ -52,14 +52,16 @@ module TurboTests
     def self.from_obj(obj, run_time = nil)
       obj ||= {}
       status = obj[:status]
+      exc = obj[:exception]
+      pexc = obj[:pending_exception]
 
       new(
         status: status && status.to_sym,
         example_skipped: obj[:example_skipped?],
         pending_message: obj[:pending_message],
         pending_fixed: obj[:pending_fixed?],
-        exception: FakeException.from_obj(obj[:exception]),
-        pending_exception: FakeException.from_obj(obj[:pending_exception]),
+        exception: exc ? FakeException.from_obj(exc) : nil,
+        pending_exception: pexc ? FakeException.from_obj(pexc) : nil,
         run_time: run_time
       )
     end
@@ -150,28 +152,16 @@ module TurboTests
   end
 
   class FakeExample
+    EMPTY_FRAMES = [].freeze
+
     attr_reader :id, :description, :full_description, :location, :location_rerun_argument,
-                :file_path, :line_number, :run_time, :execution_result, :metadata, :example_group
+                :file_path, :line_number, :run_time, :execution_result, :example_group
 
     def self.from_obj(obj)
       run_time = obj[:run_time]
       execution_result = FakeExecutionResult.from_obj(obj[:execution_result], run_time)
       group_obj = obj[:top_level_group] || { description: "", location: nil, file_path: obj[:file_path] }
       example_group = FakeExampleGroup.from_obj(group_obj)
-      raw_metadata = obj[:metadata] || {}
-
-      metadata = {
-        id: obj[:id],
-        description: obj[:description],
-        full_description: obj[:full_description],
-        location: obj[:location],
-        file_path: obj[:file_path],
-        line_number: obj[:line_number],
-        execution_result: execution_result,
-        example_group: example_group.metadata,
-        shared_group_inclusion_backtrace: inclusion_frames(raw_metadata[:shared_group_inclusion_backtrace]),
-        extra_failure_lines: raw_metadata[:extra_failure_lines]
-      }
 
       new(
         id: obj[:id],
@@ -183,12 +173,14 @@ module TurboTests
         line_number: obj[:line_number],
         run_time: run_time,
         execution_result: execution_result,
-        metadata: metadata,
+        raw_metadata: obj[:metadata],
         example_group: example_group
       )
     end
 
     def self.inclusion_frames(frames)
+      return EMPTY_FRAMES if frames.nil? || frames.empty?
+
       Array(frames).map do |frame|
         RSpec::Core::SharedExampleGroupInclusionStackFrame.new(
           frame[:shared_group_name],
@@ -198,7 +190,8 @@ module TurboTests
     end
 
     def initialize(id:, description:, full_description:, location:, location_rerun_argument:,
-                   file_path:, line_number:, run_time:, execution_result:, metadata:, example_group:)
+                   file_path:, line_number:, run_time:, execution_result:, example_group:,
+                   metadata: nil, raw_metadata: nil)
       @id = id
       @description = description.to_s
       @full_description = full_description.to_s
@@ -209,9 +202,27 @@ module TurboTests
       @run_time = run_time
       @execution_result = execution_result
       @metadata = metadata
+      @raw_metadata = raw_metadata
       @example_group = example_group
     end
 
+    def metadata
+      @metadata ||= begin
+        raw = @raw_metadata || {}
+        {
+          id: @id,
+          description: @description,
+          full_description: @full_description,
+          location: @location,
+          file_path: @file_path,
+          line_number: @line_number,
+          execution_result: @execution_result,
+          example_group: @example_group.metadata,
+          shared_group_inclusion_backtrace: self.class.inclusion_frames(raw[:shared_group_inclusion_backtrace]),
+          extra_failure_lines: raw[:extra_failure_lines]
+        }
+      end
+    end
     def exception
       execution_result.exception
     end

@@ -145,6 +145,15 @@ module TurboTests
     end
 
     def dynamic_jobs(indexes)
+      if unknown_batchable?(indexes)
+        batch_size = (indexes.size.to_f / (@workers * 4)).ceil
+        jobs = []
+        indexes.each_slice(batch_size) do |slice|
+          jobs << new_job(entries_at(slice), slice.inject(0.0) { |sum, i| sum + @weights[i] })
+        end
+        return jobs
+      end
+
       ordered = @group_by == :found ? indexes : sort_by_weight(indexes)
       jobs = []
       chunk = []
@@ -166,6 +175,11 @@ module TurboTests
       end
       flush.call
       jobs
+    end
+
+    def unknown_batchable?(indexes)
+      @group_by == :runtime && @chunk_seconds > 0 && @known_runtime && @known_runtime.none? &&
+        indexes.size > @workers * 4
     end
 
     def entries_at(indexes)
@@ -205,7 +219,20 @@ module TurboTests
 
       totals = Array.new(count, 0.0)
       sort_by_weight(indexes).each do |i|
-        target = (0...count).min_by { |g| [totals[g], groups[g].size, g] }
+        target = 0
+        target_total = totals[0]
+        target_size = groups[0].size
+        g = 1
+        while g < count
+          total = totals[g]
+          size = groups[g].size
+          if total < target_total || (total == target_total && size < target_size)
+            target = g
+            target_total = total
+            target_size = size
+          end
+          g += 1
+        end
         groups[target] << i
         totals[target] += @weights[i]
       end

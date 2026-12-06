@@ -25,24 +25,34 @@ module TurboTests
       end
 
       def start
+        child_ends = []
+        parent_ends = []
         control_r, control_w = pipe
+        parent_ends << control_r
+        child_ends << control_w
         # Only the parent holds the write end of this pipe and never writes:
         # EOF tells the preloader the parent is gone.
-        alive_r, @alive_w = pipe
+        alive_r, alive_w = pipe
+        child_ends << alive_r
+        parent_ends << alive_w
         fd_map = {3 => control_w, 4 => alive_r}
-        child_ends = [control_w, alive_r]
         layout = []
         next_fd = 5
         @workers.each do |handle|
           jobs_r, jobs_w = pipe
+          child_ends << jobs_r
+          parent_ends << jobs_w
           rows_r, rows_w = pipe
+          parent_ends << rows_r
+          child_ends << rows_w
           out_r, out_w = pipe
+          parent_ends << out_r
+          child_ends << out_w
           fd_map[next_fd] = jobs_r
           fd_map[next_fd + 1] = rows_w
           fd_map[next_fd + 2] = out_w
           layout << [next_fd, next_fd + 1, next_fd + 2].join(",")
           next_fd += 3
-          child_ends.concat([jobs_r, rows_w, out_w])
           jobs_w.sync = true
           handle.jobs_io = jobs_w
           handle.rows_io = rows_r
@@ -71,15 +81,17 @@ module TurboTests
         opts = {in: File::NULL, out: :out, err: :err}
         opts[:pgroup] = true if @own_groups
         opts.update(fd_map)
-        begin
-          @preloader_pid = Process.spawn(env, *COMMAND, opts)
-        ensure
-          child_ends.each { |io| close_io(io) }
-        end
+        @preloader_pid = Process.spawn(env, *COMMAND, opts)
+        @alive_w = alive_w
         @preloader_pgid = @own_groups ? @preloader_pid : nil
         @children[@preloader_pid] = PRELOADER
         @control_io = control_r
         @workers.each { |handle| handle.env = env.merge("TURBO_TESTS_WORKER" => handle.id.to_s) }
+      rescue Exception # rubocop:disable Lint/RescueException
+        parent_ends.each { |io| close_io(io) }
+        raise
+      ensure
+        child_ends.each { |io| close_io(io) }
       end
 
       # From the control pipe.

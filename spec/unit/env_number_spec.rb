@@ -273,5 +273,19 @@ RSpec.describe TurboTests::EnvNumber do
 
       expect(seen).to eq([2])
     end
+
+    it "re-establishes ActiveRecord using Rails.env when present" do
+      established = []
+      rails = double("Rails", env: "ci", application: double(config: double(database_configuration: {"ci" => {"adapter" => "sqlite3"}})))
+      base = Class.new
+      base.define_singleton_method(:configurations=) { |_| nil }
+      base.define_singleton_method(:establish_connection) { |env_name| established << env_name }
+      active_record = Module.new
+      active_record.const_set(:Base, base)
+
+      TurboTests::Hooks.reestablish_active_record(rails: rails, active_record: active_record)
+
+      expect(established).to eq([:ci])
+    end
   end
 end

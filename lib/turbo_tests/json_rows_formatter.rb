@@ -52,6 +52,18 @@ module TurboTests
     MAX_NESTING = 64
     OWN_FRAMES = "#{File.expand_path("..", __dir__)}/turbo_tests/"
     BOOTSTRAP_FRAME = /\A-e:\d+:in /.freeze
+    PASSED_EXECUTION_RESULT = {
+      :status => "passed",
+      :example_skipped? => false,
+      :pending_message => nil,
+      :pending_fixed? => false,
+      :exception => nil,
+      :pending_exception => nil
+    }.freeze
+    EMPTY_METADATA = {
+      shared_group_inclusion_backtrace: [].freeze,
+      extra_failure_lines: nil
+    }.freeze
 
     attr_reader :output
 
@@ -63,29 +75,31 @@ module TurboTests
 
     def start(notification)
       @groups = {}
-      output_row(
+      @writer.write_buffered(
         type: :load_summary,
         summary: {
           count: notification.count,
-          load_time: notification.load_time
+          load_time: safe_float(notification.load_time)
         }
       )
     end
 
     def example_group_started(notification)
       group = notification.group
+      json = group_to_json(group)
       if top_level?(group)
         @groups[group] = {
           start: RSpec::Core::Time.now,
           count: 0,
           description: group.description,
-          location: group.metadata[:location]
+          location: group.metadata[:location],
+          json: json
         }
       end
 
-      output_row(
+      @writer.write_buffered(
         type: :group_started,
-        group: group_to_json(group)
+        group: json
       )
     end
 
@@ -94,9 +108,9 @@ module TurboTests
       stats = @groups[group]
       stats[:total_time] = RSpec::Core::Time.now - stats[:start] if stats
 
-      output_row(
+      @writer.write_buffered(
         type: :group_finished,
-        group: group_to_json(group)
+        group: (stats && stats[:json]) || group_to_json(group)
       )
     end
 
@@ -106,21 +120,21 @@ module TurboTests
     end
 
     def example_passed(notification)
-      output_row(
+      @writer.write_buffered(
         type: :example_passed,
-        example: example_to_json(notification.example)
+        example: example_to_json(notification.example, passed: true)
       )
     end
 
     def example_pending(notification)
-      output_row(
+      @writer.write(
         type: :example_pending,
         example: example_to_json(notification.example)
       )
     end
 
     def example_failed(notification)
-      output_row(
+      @writer.write(
         type: :example_failed,
         example: example_to_json(notification.example)
       )
@@ -168,15 +182,15 @@ module TurboTests
     end
 
     def seed(notification)
-      output_row(
+      @writer.write(
         type: :seed,
         seed: notification.seed,
-        seed_used: notification.seed_used?
+        seed_used: notification.seed_used? ? true : false
       )
     end
 
     def close(_notification)
-      output_row(type: :close)
+      @writer.write(type: :close)
     end
 
     # Deep-copies a row into JSON-safe core types with valid UTF-8 strings.
@@ -221,8 +235,12 @@ module TurboTests
     end
 
     def self.utf8(string)
+      encoding = string.encoding
+      if (encoding == Encoding::UTF_8 || encoding == Encoding::US_ASCII) && string.valid_encoding?
+        return string
+      end
+
       copy = String.new(string)
-      encoding = copy.encoding
       if encoding == Encoding::UTF_8 || encoding == Encoding::BINARY || encoding == Encoding::US_ASCII
         copy.force_encoding(Encoding::UTF_8)
         copy.valid_encoding? ? copy : copy.scrub
@@ -256,11 +274,13 @@ module TurboTests
 
       cause = exception.respond_to?(:cause) ? exception.cause : nil
       cause = nil if cause.equal?(exception) || depth >= MAX_CAUSE_DEPTH
+      backtrace = self.class.without_worker_frames(exception.backtrace)
+      backtrace = backtrace.map { |line| self.class.safe_string(line) } if backtrace.is_a?(Array)
 
       {
-        class_name: exception.class.name.to_s,
-        message: exception_message(exception),
-        backtrace: self.class.without_worker_frames(exception.backtrace),
+        class_name: self.class.utf8(exception.class.name.to_s),
+        message: self.class.utf8(exception_message(exception)),
+        backtrace: backtrace,
         cause: exception_to_json(cause, depth + 1)
       }
     end
@@ -272,11 +292,12 @@ module TurboTests
     end
 
     def execution_result_to_json(result)
+      pending_msg = result.pending_message
       {
-        :status => result.status,
-        :example_skipped? => result.example_skipped?,
-        :pending_message => result.pending_message,
-        :pending_fixed? => result.pending_fixed?,
+        :status => result.status.to_s,
+        :example_skipped? => result.example_skipped? ? true : false,
+        :pending_message => pending_msg.nil? ? nil : self.class.safe_string(pending_msg),
+        :pending_fixed? => result.pending_fixed? ? true : false,
         :exception => exception_to_json(result.exception),
         :pending_exception => exception_to_json(result.pending_exception)
       }
@@ -284,30 +305,44 @@ module TurboTests
 
     def stack_frame_to_json(frame)
       {
-        shared_group_name: frame.shared_group_name,
-        inclusion_location: frame.inclusion_location
+        shared_group_name: self.class.safe_string(frame.shared_group_name),
+        inclusion_location: self.class.safe_string(frame.inclusion_location)
       }
     end
 
-    def example_to_json(example)
+    def example_to_json(example, passed: false)
       metadata = example.metadata
+      result = example.execution_result
+      exec_json = if passed && !result.example_skipped? && result.pending_message.nil? &&
+                     !result.pending_fixed? && result.exception.nil? && result.pending_exception.nil?
+        PASSED_EXECUTION_RESULT
+      else
+        execution_result_to_json(result)
+      end
+
+      frames = metadata[:shared_group_inclusion_backtrace]
+      extra = metadata[:extra_failure_lines]
+      meta_json = if (frames.nil? || frames.empty?) && extra.nil?
+        EMPTY_METADATA
+      else
+        {
+          shared_group_inclusion_backtrace: Array(frames).map { |frame| stack_frame_to_json(frame) },
+          extra_failure_lines: extra.nil? ? nil : self.class.sanitize(extra)
+        }
+      end
 
       {
-        id: example.id,
-        description: example.description,
-        full_description: example.full_description,
-        location: example.location,
-        location_rerun_argument: example.location_rerun_argument,
-        file_path: metadata[:file_path],
+        id: safe_str_or_nil(example.id),
+        description: safe_str_or_nil(example.description),
+        full_description: safe_str_or_nil(example.full_description),
+        location: safe_str_or_nil(example.location),
+        location_rerun_argument: safe_str_or_nil(example.location_rerun_argument),
+        file_path: safe_str_or_nil(metadata[:file_path]),
         line_number: metadata[:line_number],
-        run_time: example.execution_result.run_time,
-        execution_result: execution_result_to_json(example.execution_result),
-        metadata: {
-          shared_group_inclusion_backtrace:
-            Array(metadata[:shared_group_inclusion_backtrace]).map { |frame| stack_frame_to_json(frame) },
-          extra_failure_lines: metadata[:extra_failure_lines]
-        },
-        top_level_group: group_to_json(top_level_group_of(example))
+        run_time: safe_float(result.run_time),
+        execution_result: exec_json,
+        metadata: meta_json,
+        top_level_group: top_level_group_json(example)
       }
     end
 
@@ -315,11 +350,33 @@ module TurboTests
       metadata = group.metadata
 
       {
-        description: group.description,
-        location: metadata[:location],
-        file_path: metadata[:file_path],
+        description: safe_str_or_nil(group.description),
+        location: safe_str_or_nil(metadata[:location]),
+        file_path: safe_str_or_nil(metadata[:file_path]),
         line_number: metadata[:line_number]
       }
+    end
+
+    def top_level_group_json(example)
+      group = top_level_group_of(example)
+      stats = @groups[group]
+      (stats && stats[:json]) || group_to_json(group)
+    end
+
+    def safe_str_or_nil(value)
+      return nil if value.nil?
+      return self.class.utf8(value) if value.is_a?(String)
+
+      self.class.safe_string(value)
+    end
+
+    def safe_float(value)
+      return nil if value.nil?
+      return value if value.is_a?(Float) && value.finite?
+      return value if value.is_a?(Integer)
+
+      float = value.to_f
+      float.finite? ? float : nil
     end
 
     def profile_example_to_json(example)

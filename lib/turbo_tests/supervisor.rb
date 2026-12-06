@@ -18,7 +18,7 @@ module TurboTests
 
     class Slot
       attr_accessor :handle, :state, :job, :jobs, :exit_info, :deadline, :deadline_kind,
-        :drain_deadline, :diagnostics, :error, :times, :rspec_closed, :hung, :crashed, :started_at, :counted
+        :drain_deadline, :diagnostics, :error, :times, :rspec_closed, :hung, :crashed, :started_at, :counted, :exit_finalized
 
       def initialize(handle)
         @handle = handle
@@ -29,6 +29,7 @@ module TurboTests
         @hung = false
         @crashed = false
         @counted = false
+        @exit_finalized = false
       end
 
       def id
@@ -53,6 +54,7 @@ module TurboTests
       @pool = pool
       @scheduler = scheduler
       @reporter = reporter
+      @reporter.auto_flush = false if @reporter.respond_to?(:auto_flush=)
       @options = options
       @job_args = job_args
       @out = out
@@ -82,7 +84,7 @@ module TurboTests
       @verbose_printed = false
       @signal_reader = nil
       @signal_writer = nil
-      @signals = nil
+      @signals = +""
       @previous_handlers = nil
       @booted = false
       @finished = false
@@ -176,9 +178,16 @@ module TurboTests
     end
 
     def next_timeout
-      deadlines = @slots.flat_map { |slot| [slot.deadline, slot.drain_deadline] }
-      deadlines.push(@preloader_deadline, @control_drain_deadline)
-      nearest = deadlines.compact.min
+      nearest = @preloader_deadline
+      if @control_drain_deadline && (nearest.nil? || @control_drain_deadline < nearest)
+        nearest = @control_drain_deadline
+      end
+      @slots.each do |slot|
+        deadline = slot.deadline
+        nearest = deadline if deadline && (nearest.nil? || deadline < nearest)
+        drain = slot.drain_deadline
+        nearest = drain if drain && (nearest.nil? || drain < nearest)
+      end
       nearest ? [[nearest - monotonic, 0].max, POLL_INTERVAL].min : POLL_INTERVAL
     end
 
@@ -211,7 +220,7 @@ module TurboTests
 
         return false
       end
-      slot.reaped? && slot_ios(slot).empty?
+      slot.reaped? && !slot_has_ios?(slot)
     end
 
     def pool_settled?
@@ -259,6 +268,10 @@ module TurboTests
       @io_map.select { |_io, entry| entry.slot.equal?(slot) }.keys
     end
 
+    def slot_has_ios?(slot)
+      @io_map.each_value.any? { |entry| entry.slot.equal?(slot) }
+    end
+
     def read(io)
       entry = @io_map[io]
       return unless entry
@@ -289,7 +302,11 @@ module TurboTests
         process_line(entry, rest) unless rest.empty?
       end
       close_io(io)
-      preloader_control_closed if entry && entry.kind == :control
+      if entry && entry.kind == :control
+        preloader_control_closed
+      elsif entry && entry.slot && entry.slot.reaped? && !slot_has_ios?(entry.slot)
+        finalize_exit(entry.slot)
+      end
     end
 
     def close_io(io)
@@ -341,6 +358,7 @@ module TurboTests
 
       @output_dirty = false
       @out.flush if @out.respond_to?(:flush)
+      @reporter.flush if @reporter.respond_to?(:flush)
     rescue Errno::EPIPE, IOError
       @output_broken = true
     end
@@ -405,6 +423,7 @@ module TurboTests
 
     def deliver(row)
       result = @reporter.handle(row)
+      @output_dirty = true
       count_failure if result == :failure
       result
     end
@@ -450,6 +469,7 @@ module TurboTests
       slot.handle.pid ||= row[:pid]
       slot.handle.test_env_number = row[:test_env_number] if row.key?(:test_env_number)
       slot.started_at ||= monotonic
+      return if slot.reaped?
       return unless [:pending, :booting, :idle, :ready].include?(slot.state)
 
       slot.state = :ready
@@ -561,7 +581,7 @@ module TurboTests
 
       @signal_reader, @signal_writer = IO.pipe
       @previous_handlers = {}
-      %w[INT TERM].each do |signal|
+      %w[INT TERM CHLD].each do |signal|
         begin
           @previous_handlers[signal] = trap(signal) do
             begin
@@ -593,18 +613,20 @@ module TurboTests
       chunk = io.read_nonblock(64, exception: false)
       return if chunk == :wait_readable || chunk.nil?
 
-      @signals = (@signals || "") + chunk
+      @signals << chunk
     rescue IOError
       nil
     end
 
     def handle_signals
-      return unless @signals && !@signals.empty?
+      return if @signals.empty?
 
       signals = @signals
-      @signals = ""
+      @signals = +""
       signals.each_char do |signal|
-        if signal == "T"
+        if signal == "C"
+          next
+        elsif signal == "T"
           @terminated = true
           kill_all("TERM")
         else
@@ -683,6 +705,19 @@ module TurboTests
       slot.exit_info = info
       slot.deadline = nil
       @pool.kill_group(slot.handle.pgid, "TERM") if slot.handle.pgid
+      if slot_has_ios?(slot)
+        slot.drain_deadline = monotonic + DRAIN_GRACE
+      else
+        finalize_exit(slot)
+      end
+    end
+
+    def finalize_exit(slot)
+      return if slot.exit_finalized
+
+      slot.exit_finalized = true
+      slot.drain_deadline = nil
+      info = slot.exit_info
 
       if slot.hung
         report_hung(slot)
@@ -700,7 +735,6 @@ module TurboTests
 
       count_exit_code(slot, info)
       slot.state = :exited
-      slot.drain_deadline = monotonic + DRAIN_GRACE
     end
 
     def count_exit_code(slot, info)

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "securerandom"
 
 module TurboTests
   # Per-file runtimes in parallel_tests' format: one "path:seconds" per line.
@@ -66,8 +67,8 @@ module TurboTests
       merged.keep_if { |file, _| File.exist?(file) }
 
       FileUtils.mkdir_p(File.dirname(path))
-      tmp = "#{path}.#{Process.pid}.tmp"
-      File.open(tmp, "w") do |io|
+      tmp = "#{path}.#{Process.pid}.#{SecureRandom.hex(6)}.tmp"
+      File.open(tmp, File::WRONLY | File::CREAT | File::EXCL, 0o666) do |io|
         merged.sort.each { |file, seconds| io.puts("#{file}:#{format_seconds(seconds)}") }
       end
       File.rename(tmp, path)
