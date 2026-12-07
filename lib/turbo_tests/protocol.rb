@@ -3,50 +3,9 @@
 require "json"
 
 module TurboTests
-  # Prefixed JSON-lines wire format between worker stdout and parent.
+  # Prefixed JSON-lines wire format for worker control/summary rows on stdout.
   module Protocol
     PREFIX_ENV = "RSPEC_FORMATTER_OUTPUT_ID"
-
-    class Writer
-      BUFFER_LIMIT = 16_384
-
-      attr_reader :io
-
-      def initialize(io, prefix = nil)
-        @io = io
-        @prefix = prefix
-        @buf = +""
-        @last_flush = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      end
-
-      def write(row)
-        @buf << line(row)
-        flush
-      end
-
-      def write_buffered(row)
-        @buf << line(row)
-        if @buf.bytesize >= BUFFER_LIMIT || (Process.clock_gettime(Process::CLOCK_MONOTONIC) - @last_flush) >= 0.02
-          flush
-        end
-      end
-
-      def flush
-        return if @buf.empty?
-
-        data = @buf
-        @buf = +""
-        @io.write(data)
-        @io.flush unless @io.sync
-        @last_flush = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      end
-
-      private
-
-      def line(row)
-        @prefix ? "#{@prefix}#{Protocol.encode(row)}" : Protocol.encode(row)
-      end
-    end
 
     class Reader
       def initialize(prefix)

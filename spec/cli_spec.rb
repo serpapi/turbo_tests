@@ -55,8 +55,8 @@ RSpec.describe TurboTests::CLI do
       it "reports" do
         expect($?.exitstatus).to eql(1)
 
-        expect(output).to match(/#{banner.source}\nRandomized with seed #{seed}\n\n#{error_outside_of_examples(fixture).source}/)
-        expect(output).to end_with(expected_end_of_output)
+        expect(output).to match(/#{banner.source}\n#{error_outside_of_examples(fixture).source}/)
+        expect(output.gsub(/\e\[[0-9;]*m/, "")).to end_with(expected_end_of_output)
       end
     end
 
@@ -76,7 +76,7 @@ RSpec.describe TurboTests::CLI do
           expect(output).to include(part)
         end
 
-        expect(output).to end_with("3 examples, 0 failures, 3 pending\n\nRandomized with seed #{seed}")
+        expect(output.gsub(/\e\[[0-9;]*m/, "")).to end_with("3 examples, 0 failures, 3 pending\n\nRandomized with seed #{seed}")
       end
     end
   end
@@ -93,7 +93,7 @@ RSpec.describe TurboTests::CLI do
         expect($?.exitstatus).to eql(1)
 
         expect(output).to match(/#{banner.source}\n#{error_outside_of_examples(fixture).source}/)
-        expect(output).to end_with(expected_end_of_output)
+        expect(output.gsub(/\e\[[0-9;]*m/, "")).to end_with(expected_end_of_output)
       end
 
       it "excludes the seed message from the output" do
@@ -117,7 +117,7 @@ RSpec.describe TurboTests::CLI do
           expect(output).to include(part)
         end
 
-        expect(output).to end_with("3 examples, 0 failures, 3 pending")
+        expect(output.gsub(/\e\[[0-9;]*m/, "")).to end_with("3 examples, 0 failures, 3 pending")
       end
     end
   end

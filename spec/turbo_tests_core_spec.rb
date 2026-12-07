@@ -135,16 +135,23 @@ RSpec.describe "TurboTests v3 core" do
         end
       end
 
-      it "closes opened output files when a later formatter is invalid" do
+      it "aggregates failures, pending, and non-example errors across multiple workers natively" do
         Dir.mktmpdir do |dir|
-          path = File.join(dir, "out.txt")
-          expect {
-            TurboTests::Reporter.from_config(
-              [{name: "progress", outputs: [path]}, {name: "NoSuchFormatter", outputs: ["-"]}],
-              Time.now, 1, false, out: StringIO.new, err: StringIO.new
-            )
-          }.to raise_error(TurboTests::Error)
-          expect(File.exist?(path)).to be(true)
+          FileUtils.mkdir_p(File.join(dir, "spec"))
+          File.write(File.join(dir, "spec/a_spec.rb"), <<~RUBY)
+            RSpec.describe("a") do
+              it("passes") { expect(1).to eq(1) }
+              it("fails") { expect(1).to eq(2) }
+              xit("is pending") {}
+            end
+          RUBY
+          File.write(File.join(dir, "spec/b_spec.rb"), 'raise "load boom"')
+
+          stdout, _stderr, status = run_cli("-n", "2", "spec", chdir: dir)
+
+          expect(status.exitstatus).to eq(1)
+          expect(stdout).to include("load boom")
+          expect(stdout).to include("3 examples, 1 failure, 1 pending, 1 error occurred outside of examples")
         end
       end
     end

@@ -1,27 +1,27 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "rbconfig"
 require "securerandom"
 require "shellwords"
 
 module TurboTests
-  # Single-pool parallel runner: spawns one `rspec` process per static group,
-  # streams prefixed JSON rows over pipes in a single IO.select loop, and
-  # enforces bounded --exit-timeout shutdown with deferred exit classification.
+  # Single-pool parallel runner: spawns one `rspec` process per static group
+  # running RSpec's real formatter + SummaryFormatter, aggregates native
+  # summary counts in the parent, and bounds shutdown with --exit-timeout.
   class Runner
     LIB = File.expand_path("..", __dir__)
-    FORMATTER = "TurboTests::JsonRowsFormatter"
+    SUMMARY_FORMATTER = "TurboTests::SummaryFormatter"
     POLL_INTERVAL = 0.05
     DRAIN_GRACE = 1.0
     TERM_GRACE = 5.0
     KILL_GRACE = 5.0
-    EXAMPLE_ROWS = %w[example_passed example_failed example_pending].freeze
     FILTER_ARGS = /\A(?:-e|--example|-t|--tag|--only-failures|--next-failure)(?:=|\z)/.freeze
 
     Slot = Struct.new(
       :id, :job, :pid, :pgid, :io, :buffer, :reader, :env_number, :command,
       :started_at, :rspec_closed, :exit_info, :exit_finalized, :deadline, :deadline_kind,
-      :drain_deadline, :hung, :crashed, :times
+      :drain_deadline, :hung, :crashed, :summary, :output
     )
 
     def self.run(opts = {})
@@ -61,17 +61,16 @@ module TurboTests
       @slots = []
       @exit_codes = []
       @runtimes = {}
-      @failures = 0
+      @worker_errors = 0
       @interrupts = 0
       @terminated = false
-      @stopping = false
       @killing_all = false
-      @output_dirty = false
       @output_broken = false
       @signals = +""
       @signal_reader = nil
       @signal_writer = nil
       @previous_handlers = nil
+      @opened_files = []
     end
 
     def run
@@ -85,19 +84,24 @@ module TurboTests
       scheduler = Scheduler.new(entries, runtimes, workers: @options.workers, groups: @options.groups,
                                 only_group: @options.only_group, group_by: @options.group_by)
       jobs = scheduler.jobs
-      @reporter = Reporter.from_config(@options.formatters, @options.start_time, @seed, @options.seed_forced?,
-                                       out: @out, err: @err, profile: @options.profile)
+      @stream_direct = jobs.size == 1 && output_files.empty?
 
       first = @options.first_env_number
       env_numbers = (1..jobs.size).map { |i| i == 1 ? first : i.to_s }
-      info = {workers: jobs.size, files: scheduler.entries_count, test_env_numbers: env_numbers}
+      print_banner(jobs.size, scheduler.entries_count, env_numbers)
 
-      return @reporter.report(info) { @reporter.success? ? 0 : 1 } if jobs.empty?
+      if jobs.empty?
+        write_all_outputs("\nFinished in 0.0 seconds\n0 examples, 0 failures\n")
+        return 0
+      end
 
-      status = @reporter.report(info) { execute_jobs(jobs, env_numbers) }
-      @reporter.print_failed_groups(worker_files_map) if @options.print_failed_group
+      status = execute_jobs(jobs, env_numbers)
+      print_aggregated_output unless @stream_direct
+      print_failed_groups if @options.print_failed_group
       RuntimeLog.save(RuntimeLog.save_path(@options), @runtimes) unless @options.record_runtime == false || @runtimes.empty?
       status
+    ensure
+      close_opened_files
     end
 
     private
@@ -115,7 +119,7 @@ module TurboTests
       restore_signal_handlers
       close_io(@signal_reader)
       close_io(@signal_writer)
-      flush_output
+      @out.flush if @out.respond_to?(:flush) && !@output_broken
     end
 
     def launch_all(jobs, env_numbers)
@@ -144,7 +148,7 @@ module TurboTests
         spawn_opts[:pgroup] = true if @own_groups
 
         slot = Slot.new(id, job, nil, nil, out_r, Protocol::LineBuffer.new, Protocol::Reader.new(prefix),
-                        env_num, command, monotonic, false, nil, false, nil, nil, nil, false, false, Hash.new(0.0))
+                        env_num, command, monotonic, false, nil, false, nil, nil, nil, false, false, nil, "".b)
         begin
           pid = Process.spawn(env, *command, spawn_opts)
           slot.pid = pid
@@ -156,6 +160,7 @@ module TurboTests
           slot.exit_info = :spawn_error
           slot.exit_finalized = true
           slot.crashed = true
+          @worker_errors += 1
           @err.puts "turbo_tests: could not start rspec: #{e.class}: #{e.message}"
           @exit_codes << 1
         ensure
@@ -169,7 +174,6 @@ module TurboTests
       ios = @io_map.keys
       ready = ios.empty? ? sleep_for(next_timeout) : IO.select(ios, nil, nil, next_timeout)
       ready[0].each { |io| read_io(io) } if ready
-      flush_output
       handle_signals
       reap
       check_deadlines
@@ -209,26 +213,29 @@ module TurboTests
         if kind == :row
           handle_row(slot, value)
         else
-          write_output(value)
+          capture_output(slot, value)
         end
       end
     end
 
+    def capture_output(slot, text)
+      return if text.nil? || text.empty?
+
+      text = text.gsub("\r\n".b, "\n".b) if self.class.windows?
+      if @stream_direct
+        write_out(text)
+      else
+        slot.output << text
+      end
+    end
+
     def handle_row(slot, row)
-      row[:worker] = slot.id
-      type = row[:type].to_s
-      if type == "close"
+      case row[:type].to_s
+      when "summary"
+        slot.summary = row
+      when "close"
         slot.rspec_closed = true
         start_exit_deadline(slot) unless slot.exit_info
-        return
-      end
-
-      record_example_time(slot, row[:example]) if EXAMPLE_ROWS.include?(type)
-      result = @reporter.handle(row)
-      @output_dirty = true
-      if result == :failure
-        @failures += 1
-        stop_for_fail_fast if @options.fail_fast && @failures >= @options.fail_fast
       end
     end
 
@@ -264,18 +271,82 @@ module TurboTests
       sig = status.respond_to?(:termsig) ? status.termsig : nil
 
       if slot.hung
-        @reporter.worker_hung(slot.id, slot.job.files, exit_timeout)
+        @worker_errors += 1
+        @err.puts "Worker #{slot.id} did not exit #{format("%g", exit_timeout.to_f)}s after finishing RSpec; killed. Files: #{slot.job.files.join(" ")}"
       elsif slot.rspec_closed
         duration = monotonic - slot.started_at
         @exit_codes << code.to_i unless code.nil?
-        record_runtimes(slot.job, duration, slot.times)
+        file_times = slot.summary ? (slot.summary[:file_times] || {}) : {}
+        record_runtimes(slot.job, duration, file_times)
       elsif !@killing_all
         label = sig ? "signal #{sig}" : (code ? code.to_s : "unknown")
         slot.crashed = true
-        @reporter.worker_crashed(slot.id, slot.job.files, label)
+        @worker_errors += 1
+        @err.puts "Worker #{slot.id} exited with status #{label} before finishing. Files: #{slot.job.files.join(" ")}"
       end
 
       @exit_codes << code if code && code != 0 && !slot.hung && !slot.crashed && !@killing_all
+    end
+
+    def print_aggregated_output
+      buf = +""
+      @slots.each do |slot|
+        next if slot.output.empty?
+
+        text = slot.output.dup.force_encoding(Encoding::UTF_8).scrub
+        buf << text
+        buf << "\n" unless text.end_with?("\n")
+      end
+
+      examples = @slots.inject(0) { |s, slot| s + (slot.summary ? slot.summary[:examples].to_i : 0) }
+      failures = @slots.inject(0) { |s, slot| s + (slot.summary ? slot.summary[:failures].to_i : 0) }
+      pending = @slots.inject(0) { |s, slot| s + (slot.summary ? slot.summary[:pending].to_i : 0) }
+      errors = @slots.inject(0) { |s, slot| s + (slot.summary ? slot.summary[:errors].to_i : 0) }
+      elapsed = (RSpec::Core::Time.now - @options.start_time).to_f
+      h = RSpec::Core::Formatters::Helpers
+
+      totals = +"#{h.pluralize(examples, "example")}, #{h.pluralize(failures, "failure")}"
+      totals << ", #{pending} pending" if pending > 0
+      totals << ", #{h.pluralize(errors, "error")} occurred outside of examples" if errors > 0
+      totals << ", #{h.pluralize(@worker_errors, "worker error")}" if @worker_errors > 0
+      buf << "\nFinished in #{h.format_duration(elapsed)}\n#{totals}\n"
+
+      write_all_outputs(buf)
+    end
+
+    def write_all_outputs(text)
+      files = output_files
+      if files.empty?
+        write_out(text)
+        return
+      end
+
+      files.each do |path|
+        if path == "-"
+          write_out(text)
+        else
+          FileUtils.mkdir_p(File.dirname(path)) unless File.directory?(File.dirname(path))
+          file = File.open(path, "w")
+          @opened_files << file
+          file.write(text)
+          file.flush
+        end
+      end
+    end
+
+    def output_files
+      @options.formatters.flat_map { |f| Array(f[:outputs]) }.reject { |o| o == "-" }.uniq
+    end
+
+    def close_opened_files
+      @opened_files.each do |f|
+        begin
+          f.close unless f.closed?
+        rescue IOError, SystemCallError
+          nil
+        end
+      end
+      @opened_files.clear
     end
 
     def check_deadlines
@@ -330,21 +401,6 @@ module TurboTests
     def exit_timeout
       t = @options.exit_timeout
       t.nil? || t.to_f <= 0 ? nil : t.to_f
-    end
-
-    def stop_for_fail_fast
-      return if @stopping
-
-      @stopping = true
-      @slots.each do |slot|
-        next if slot.exit_info
-
-        signal_slot(slot, "INT") unless self.class.windows?
-        if (t = exit_timeout)
-          slot.deadline ||= monotonic + t
-          slot.deadline_kind ||= :cancel
-        end
-      end
     end
 
     def install_signal_handlers
@@ -403,7 +459,6 @@ module TurboTests
 
     def kill_all(signal)
       @killing_all = true
-      @stopping = true
       signal_all(signal)
       @slots.each do |slot|
         next if slot.exit_info
@@ -451,15 +506,18 @@ module TurboTests
 
     def build_job_args(rspec_options)
       args = @options.rspec_args.dup
+      @options.requires.each { |r| args.push("--require", r) }
       @options.tags.each { |t| args.push("--tag", t) }
       args.push("--order", @options.random_order? ? "rand:#{@seed}" : @options.order) if @options.order
       args.push("--seed", @seed.to_s) if @options.seed
       if !@options.seed_forced? && rspec_options[:order].to_s =~ /\Arand(?:om)?\z/
         args.push("--seed", @seed.to_s)
       end
+      args.push("--fail-fast=#{@options.fail_fast}") if @options.fail_fast
       args.push("--profile", @options.profile.to_s) if @options.profile
       args.push("--only-failures") if @options.only_failures
-      args.push("--require", "turbo_tests/json_rows_formatter", "--format", FORMATTER)
+      @options.formatters.each { |f| args.push("--format", f[:name].to_s) }
+      args.push("--require", "turbo_tests/summary_formatter", "--format", SUMMARY_FORMATTER)
       args
     end
 
@@ -482,25 +540,18 @@ module TurboTests
       raise Error, "--only-group #{invalid.join(",")} is out of range: there are #{groups} groups" unless invalid.empty?
     end
 
-    def record_example_time(slot, example)
-      return unless example.is_a?(Hash) && example[:run_time].is_a?(Numeric)
-
-      id = example[:id]
-      path = id.is_a?(String) ? id.sub(/\[[\d:,\s]*\]\z/, "") : nil
-      path ||= example[:file_path] if example[:file_path].is_a?(String)
-      slot.times[RuntimeLog.normalize(path)] += example[:run_time].to_f if path
-    end
-
-    def record_runtimes(job, duration, times)
+    def record_runtimes(job, duration, raw_times)
       return if job.files.any? { |f| Files.path_of(f) != f }
 
+      times = {}
+      raw_times.each { |k, v| times[RuntimeLog.normalize(k.to_s)] = v.to_f }
       files = job.files.map { |f| RuntimeLog.normalize(f) }.uniq
       filtered = @options.tags.any? || @options.only_failures || @options.rspec_args.any? { |a| a =~ FILTER_ARGS }
       files = files.select { |f| time_key(times, f) } if filtered
       return if files.empty?
       return @runtimes[files.first] = duration if files.size == 1
 
-      shares = files.map { |f| k = time_key(times, f); k ? times[k].to_f : 0.0 }
+      shares = files.map { |f| k = time_key(times, f); k ? times[k] : 0.0 }
       total = shares.inject(0.0) { |s, v| s + v }
       files.each_with_index { |f, i| @runtimes[f] = total > 0 ? duration * shares[i] / total : duration / files.size }
     end
@@ -515,38 +566,39 @@ module TurboTests
       return 130 if @interrupts > 0
       return 143 if @terminated
 
-      failed = !@reporter.success? || @exit_codes.any? { |c| c != 0 } || @slots.any? { |s| s.hung || s.crashed }
+      failed = @worker_errors > 0 || @exit_codes.any? { |c| c != 0 } ||
+               @slots.any? { |s| s.hung || s.crashed || (s.summary && (s.summary[:failures].to_i > 0 || s.summary[:errors].to_i > 0)) }
       failed ? [@exit_codes.max || 0, 1].max : 0
     end
 
-    def worker_files_map
-      @slots.each_with_object({}) { |s, h| h[s.id] = s.job.files }
+    def print_banner(workers, files, env_numbers)
+      h = RSpec::Core::Formatters::Helpers
+      write_out("#{h.pluralize(workers, "worker")} for #{h.pluralize(files, "spec file")}\n")
+      return if workers <= 1 || env_numbers.empty?
+
+      write_out("TEST_ENV_NUMBER: #{env_numbers.map { |n| n.to_s.empty? ? '""' : n.to_s }.join(", ")}\n")
     end
 
-    def write_output(text)
-      return if text.nil? || text.empty? || @output_broken
+    def print_failed_groups
+      @slots.each do |slot|
+        failed = slot.hung || slot.crashed ||
+                 (slot.summary && (slot.summary[:failures].to_i > 0 || slot.summary[:errors].to_i > 0)) ||
+                 (slot.exit_info.respond_to?(:exitstatus) && slot.exit_info.exitstatus.to_i != 0)
+        write_out("Group that failed (worker #{slot.id}): #{slot.job.files.join(" ")}\n") if failed
+      end
+    end
 
-      text = text.gsub("\r\n".b, "\n".b) if self.class.windows?
+    def write_out(text)
+      return if @output_broken
+
       @out.write(text)
-      @output_dirty = true
-    rescue Errno::EPIPE, IOError
-      @output_broken = true
-    end
-
-    def flush_output
-      return unless @output_dirty
-
-      @output_dirty = false
       @out.flush if @out.respond_to?(:flush)
-      @reporter.flush
     rescue Errno::EPIPE, IOError
       @output_broken = true
     end
 
     def print_verbose
-      @slots.each do |slot|
-        @err.puts "Process #{slot.id}: TEST_ENV_NUMBER=#{slot.env_number} #{slot.command.join(" ")}"
-      end
+      @slots.each { |s| @err.puts "Process #{s.id}: TEST_ENV_NUMBER=#{s.env_number} #{s.command.join(" ")}" }
     end
 
     def tty?
