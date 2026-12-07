@@ -36,17 +36,12 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - name: Run rspec
-        timeout-minutes: 10
+        timeout-minutes: 5
         run: bundle exec rspec
       - name: Dogfood turbo_tests
-        timeout-minutes: 10
-        run: bundle exec turbo_tests -n 4 spec
-      # The default is the command pool; the persistent pools are opt-in.
-      - name: Dogfood the persistent pool
-        timeout-minutes: 10
-        run: bundle exec turbo_tests --pool ${{ runner.os == 'Windows' && 'spawn' || 'fork' }} -n 4 spec
+        timeout-minutes: 5
+        run: bundle exec turbo_tests --no-runtime-log -n 4 spec
 
-  # The lowest rspec-core the gemspec allows, on a current Ruby.
   rspec-floor:
     runs-on: ubuntu-latest
     env:
@@ -58,33 +53,8 @@ jobs:
           ruby-version: '3.4'
           bundler-cache: true
       - name: Run rspec on rspec-core 3.10
-        timeout-minutes: 10
-        run: bundle exec rspec
-
-  alternative-rubies:
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        ruby: [jruby, truffleruby]
-    steps:
-      - uses: actions/checkout@v5
-      # JRuby 10 is compiled for Java 21; the runner's default JDK is 17.
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: ${{ matrix.ruby }}
-          bundler-cache: true
-      # A smoke run, not the suite: the suite starts hundreds of nested
-      # Rubies, which on a JVM would not finish in the job's budget.
-      - name: Run spawn pool on a fixture suite
         timeout-minutes: 5
-        working-directory: fixtures/reporter/defined_order
-        run: bundle exec turbo_tests --pool spawn -n 2 --exit-timeout 30 --no-runtime-log spec
+        run: bundle exec rspec
 
   syntax-2-4:
     runs-on: ubuntu-latest
@@ -97,21 +67,6 @@ jobs:
       - name: Check Ruby 2.4 syntax
         run: bundle exec bin/check_ruby24_syntax
 
-  simplecov:
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v5
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: '3.3'
-          bundler-cache: true
-      - name: Run with SimpleCov if supported
-        timeout-minutes: 10
-        env:
-          SIMPLECOV: '1'
-        run: bundle exec turbo_tests --pool fork -n 2 spec
-
   command-pool:
     runs-on: ubuntu-latest
     steps:
@@ -120,37 +75,8 @@ jobs:
         with:
           ruby-version: '3.3'
           bundler-cache: true
-      - name: Run command pool executable override
-        timeout-minutes: 10
+      - name: Run with RSPEC_EXECUTABLE override
+        timeout-minutes: 5
         env:
           RSPEC_EXECUTABLE: bundle exec rspec
-        run: bundle exec turbo_tests -n 4 spec
-
-  perf:
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v5
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: '3.3'
-          bundler-cache: true
-      - name: Install perf tools best-effort
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y linux-tools-generic bpftrace || true
-      - name: Run benchmarks
-        run: |
-          set +e
-          bundle exec bin/benchmark --runs 3 --json bench.json
-          bench_status=$?
-          bundle exec bin/leak_check
-          leak_status=$?
-          exit $(( bench_status > leak_status ? bench_status : leak_status ))
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: perf-artifacts
-          path: |
-            bench.json
-            fixtures/benchmark/
+        run: bundle exec turbo_tests --no-runtime-log -n 4 spec

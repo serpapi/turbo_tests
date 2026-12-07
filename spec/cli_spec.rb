@@ -15,7 +15,7 @@ RSpec.describe TurboTests::CLI do
   end
 
   def banner
-    /\A1 worker \((?:fork|spawn|command)\) for 1 spec file\n/
+    /\A1 worker for 1 spec file\n/
   end
 
   # rspec highlights the failing line with CodeRay except on Windows
