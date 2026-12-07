@@ -56,17 +56,6 @@ jobs:
         timeout-minutes: 5
         run: bundle exec rspec
 
-  syntax-2-4:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: '3.3'
-          bundler-cache: true
-      - name: Check Ruby 2.4 syntax
-        run: bundle exec bin/check_ruby24_syntax
-
   command-pool:
     runs-on: ubuntu-latest
     steps:

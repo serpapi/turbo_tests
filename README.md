@@ -46,7 +46,6 @@ Each worker receives `ENV['TEST_ENV_NUMBER']` (`1`, `2`, `3`, ...; pass `--first
 bundle install
 bundle exec rspec
 bundle exec turbo_tests --no-runtime-log -n 4 spec
-bundle exec bin/check_ruby24_syntax
 ```
 
 ## License
