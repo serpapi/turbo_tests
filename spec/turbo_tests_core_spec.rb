@@ -81,6 +81,14 @@ RSpec.describe "TurboTests v3 core" do
         expect(described_class.rspec_command("RSPEC_EXECUTABLE" => 'C:\Ruby\bin\rspec --color'))
           .to eq(['C:\Ruby\bin\rspec', "--color"])
       end
+      it "never signals already-reaped worker slots" do
+        runner = described_class.new(TurboTests::Options.new)
+        reaped = described_class::Slot.new(1, nil, 99_999, 99_999)
+        reaped.exit_info = :exited
+
+        expect(Process).not_to receive(:kill)
+        runner.send(:signal_slot, reaped, "TERM")
+      end
     end
 
     describe "end-to-end execution" do

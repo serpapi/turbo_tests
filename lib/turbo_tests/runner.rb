@@ -469,7 +469,7 @@ module TurboTests
     end
 
     def signal_slot(slot, sig)
-      return unless slot.pid
+      return if slot.pid.nil? || slot.exit_info
 
       if self.class.windows?
         Process.kill("KILL", slot.pid)
