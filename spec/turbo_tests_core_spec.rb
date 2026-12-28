@@ -106,7 +106,7 @@ RSpec.describe "turbo_tests black-box CLI and integration" do
         )
         expect(status2.exitstatus).to eq(0)
         expect(out2).to include("2 examples, 0 failures")
-        expect(Dir.children(assigned).sort).to eq(%w[big s3])
+        expect((Dir.entries(assigned) - %w[. ..]).sort).to eq(%w[big s3])
       end
     end
 
@@ -163,7 +163,7 @@ RSpec.describe "turbo_tests black-box CLI and integration" do
       end
     end
 
-    it "fails cleanly when RSPEC_EXECUTABLE has unmatched quotes" do
+    it "fails cleanly when RSPEC_EXECUTABLE has unmatched quotes", :posix do
       Dir.mktmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, "spec"))
         File.write(File.join(dir, "spec/a_spec.rb"), 'RSpec.describe("a") { it("passes") { expect(1).to eq(1) } }')
