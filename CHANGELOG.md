@@ -8,6 +8,5 @@
 
 ### Improvements
 - Single-pool architecture: spawns one `rspec` process per LPT-balanced group, driven by a single `IO.select` event loop with `SIGCHLD`/`INT`/`TERM` self-pipe handling and non-blocking deferred exit classification.
-- Delegates formatting, summaries, custom formatters, and output file lifecycle directly to `RSpec::Core::Reporter` and `RSpec::Core::Formatters::Loader`.
-- Buffered UTF-8 JSON-lines streaming (`Protocol::Writer#write_buffered`), zero-copy UTF-8 fast path, frozen templates for passed examples, and lazy `FakeExample#metadata`.
+- Runs RSpec's own formatters natively inside workers with `SummaryFormatter` emitting a single summary/close frame per worker; measures top-level example group monotonic wall time (`before(:context)` and `it_behaves_like` shared examples included) and records raw per-file runtimes without boot-duration inflation.
 - Security & cross-platform hardening: `RUBYLIB` instead of `-I` in `RUBYOPT`, POSIX `Shellwords.split` + Windows backslash-safe `split` for `RSPEC_EXECUTABLE`, exclusive random temp files for atomic `RuntimeLog.save`.

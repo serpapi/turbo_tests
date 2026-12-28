@@ -20,24 +20,32 @@ module TurboTests
   # Tiny worker-side RSpec formatter: emits only one summary row + close row
   # per worker so RSpec's own chosen formatter renders all real output natively.
   class SummaryFormatter
-    RSpec::Core::Formatters.register(self, :example_passed, :example_failed, :example_pending, :dump_summary, :close)
+    RSpec::Core::Formatters.register(self, :example_group_started, :example_group_finished, :dump_summary, :close)
 
     def initialize(output)
       @output = output
       @prefix = ENV[Protocol::PREFIX_ENV].to_s
       @file_times = Hash.new(0.0)
+      @group_starts = {}
     end
 
-    def example_passed(notification)
-      record_time(notification.example)
+    def example_group_started(notification)
+      group = notification.group
+      return unless group.top_level?
+
+      @group_starts[group] = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
 
-    def example_failed(notification)
-      record_time(notification.example)
-    end
+    def example_group_finished(notification)
+      group = notification.group
+      started = @group_starts.delete(group)
+      return unless started
 
-    def example_pending(notification)
-      record_time(notification.example)
+      path = group.metadata[:file_path]
+      return unless path
+
+      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+      @file_times[path.to_s] += elapsed if elapsed >= 0.0
     end
 
     def dump_summary(summary)
@@ -57,12 +65,6 @@ module TurboTests
     end
 
     private
-
-    def record_time(example)
-      path = example.metadata[:file_path]
-      rt = example.execution_result.run_time
-      @file_times[path.to_s] += rt.to_f if path && rt.is_a?(Numeric)
-    end
 
     def emit(row)
       @output.write("#{@prefix}#{Protocol.encode(row)}")

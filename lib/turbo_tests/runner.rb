@@ -549,11 +549,14 @@ module TurboTests
       filtered = @options.tags.any? || @options.only_failures || @options.rspec_args.any? { |a| a =~ FILTER_ARGS }
       files = files.select { |f| time_key(times, f) } if filtered
       return if files.empty?
-      return @runtimes[files.first] = duration if files.size == 1
 
-      shares = files.map { |f| k = time_key(times, f); k ? times[k] : 0.0 }
-      total = shares.inject(0.0) { |s, v| s + v }
-      files.each_with_index { |f, i| @runtimes[f] = total > 0 ? duration * shares[i] / total : duration / files.size }
+      measured = files.map { |f| k = time_key(times, f); k ? times[k] : nil }
+      if measured.any?
+        files.each_with_index { |f, i| @runtimes[f] = measured[i] || 0.0 }
+      else
+        per_file = duration / files.size
+        files.each { |f| @runtimes[f] = per_file }
+      end
     end
 
     def time_key(times, file)

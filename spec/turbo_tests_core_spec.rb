@@ -89,6 +89,18 @@ RSpec.describe "TurboTests v3 core" do
         expect(Process).not_to receive(:kill)
         runner.send(:signal_slot, reaped, "TERM")
       end
+
+      it "records raw measured group runtimes without inflating by worker boot duration" do
+        runner = described_class.new(TurboTests::Options.new)
+        job = TurboTests::Scheduler::Job.new(1, ["spec/a_spec.rb", "spec/b_spec.rb"], 2.0, 1)
+
+        runner.send(:record_runtimes, job, 25.0, { "spec/a_spec.rb" => 1.5, "spec/b_spec.rb" => 0.5 })
+
+        expect(runner.instance_variable_get(:@runtimes)).to eq(
+          "spec/a_spec.rb" => 1.5,
+          "spec/b_spec.rb" => 0.5
+        )
+      end
     end
 
     describe "end-to-end execution" do
@@ -160,6 +172,35 @@ RSpec.describe "TurboTests v3 core" do
           expect(status.exitstatus).to eq(1)
           expect(stdout).to include("load boom")
           expect(stdout).to include("3 examples, 1 failure, 1 pending, 1 error occurred outside of examples")
+        end
+      end
+
+      it "records before(:context) and shared-example wall time against the spec file" do
+        Dir.mktmpdir do |dir|
+          FileUtils.mkdir_p(File.join(dir, "spec/support"))
+          File.write(File.join(dir, "spec/support/shared.rb"), <<~RUBY)
+            RSpec.shared_examples "slow shared" do
+              before(:context) { sleep 0.25 }
+              it("passes") { expect(1).to eq(1) }
+            end
+          RUBY
+          File.write(File.join(dir, "spec/shared_only_spec.rb"), <<~RUBY)
+            require_relative "support/shared"
+            RSpec.describe("shared") { it_behaves_like "slow shared" }
+          RUBY
+          File.write(File.join(dir, "spec/fast_spec.rb"), 'RSpec.describe("fast") { it("passes") { expect(1).to eq(1) } }')
+          runtime_log = File.join(dir, "tmp/runtime.log")
+
+          _stdout, _stderr, status = Open3.capture3(
+            "bundle", "exec", RbConfig.ruby, bin,
+            "-n", "1", "--runtime-log", runtime_log, "spec/shared_only_spec.rb", "spec/fast_spec.rb",
+            chdir: dir
+          )
+
+          expect(status.exitstatus).to eq(0)
+          times = TurboTests::RuntimeLog.parse(File.read(runtime_log))
+          expect(times["spec/shared_only_spec.rb"]).to be > 0.2
+          expect(times["spec/shared_only_spec.rb"]).to be > times["spec/fast_spec.rb"] * 5
         end
       end
     end
