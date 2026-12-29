@@ -1,6 +1,6 @@
 source "https://rubygems.org"
 
-# Specify your gem's dependencies in turbo_tests.gemspec
 gemspec
 
 gem "rake", "~> 13.0"
+gem "rspec", ENV.fetch("RSPEC_VERSION", ">= 3.10")

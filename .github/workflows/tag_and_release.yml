@@ -20,18 +20,19 @@ jobs:
       packages: write
 
     steps:
-    - uses: actions/checkout@v4
-    - name: Set up Ruby 2.7
+    - uses: actions/checkout@v5
+    - name: Set up Ruby 3.3
       uses: ruby/setup-ruby@v1
       with:
-        ruby-version: 2.7
+        ruby-version: 3.3
         bundler-cache: true
 
-    - name: Run tests
+    - name: Build gem and run tests
       run: |
-        bundle exec rake install:local
-        bundle install
-        bundle exec turbo_tests
+        rm -rf pkg
+        bundle exec rspec
+        bundle exec turbo_tests --no-runtime-log -n 4 spec
+        bundle exec rake build
 
     - uses: actions/upload-artifact@v4
       with:
@@ -49,18 +50,21 @@ jobs:
         VERSION=$(grep VERSION lib/turbo_tests/version.rb | head -n 1 | cut -d'"' -f2)
         echo "version=${VERSION}" >> $GITHUB_OUTPUT
 
-    - name: Create tag
-      run: |
-        git tag -a v${{ steps.version-label.outputs.version }} -m "Release v${{ steps.version-label.outputs.version }}"
-        git push origin --tags
-
-    - name: Publish release
+    - name: Create tag and GitHub release
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
-        gh release create v${{ steps.version-label.outputs.version }} --generate-notes
+        TAG="v${{ steps.version-label.outputs.version }}"
+        if ! git rev-parse "$TAG" >/dev/null 2>&1; then
+          git tag -a "$TAG" -m "Release $TAG"
+          git push origin "$TAG"
+        fi
+        if ! gh release view "$TAG" >/dev/null 2>&1; then
+          gh release create "$TAG" pkg/*.gem --generate-notes
+        fi
 
     - name: Publish to GPR
+      continue-on-error: true
       run: |
         mkdir -p $HOME/.gem
         touch $HOME/.gem/credentials
