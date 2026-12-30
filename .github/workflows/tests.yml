@@ -69,3 +69,33 @@ jobs:
         env:
           RSPEC_EXECUTABLE: bundle exec rspec
         run: bundle exec turbo_tests --no-runtime-log -n 4 spec
+
+  fuubar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
+      - name: Install real fuubar gem and run live parallel Fuubar + --profile E2E
+        timeout-minutes: 5
+        run: |
+          bundle add fuubar --skip-install
+          bundle install
+          bundle exec ruby -e '
+            require "pty"
+            out = +""
+            PTY.spawn("bundle", "exec", "turbo_tests", "--no-runtime-log", "-n", "2", "-f", "Fuubar", "--profile", "3", "spec") do |r, _w, pid|
+              begin
+                while (chunk = r.readpartial(4096)); out << chunk; end
+              rescue EOFError, Errno::EIO
+              end
+              _, st = Process.wait2(pid)
+              abort("fuubar run failed: #{st}\n#{out}") unless st.success?
+            end
+            puts out
+            abort("missing live Fuubar bar") unless out =~ /\d+\/\d+\s*\|/
+            abort("expected 1 Fuubar summary") unless out.scan(/examples?, 0 failures/).size == 1
+            abort("duplicate profile headers") unless out.scan(/Top \d+ slowest examples/).size == 1
+          '

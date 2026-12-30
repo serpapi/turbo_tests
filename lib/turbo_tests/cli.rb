@@ -131,7 +131,14 @@ module TurboTests
         end
 
         opts.on("--print-failed-group", "Print the files run by each worker that had a failure") { options.print_failed_group = true }
-        opts.on("--profile=[N]", "Show the N slowest examples (default 10)") { |n| options.profile = positive_integer(n, 10) }
+        opts.on("-p", "--profile [N]", "Show the N slowest examples (default 10)") do |n|
+          if n.nil? || n =~ /\A\d+\z/
+            options.profile = positive_integer(n, 10)
+          else
+            argv.unshift(n)
+            options.profile = 10
+          end
+        end
         opts.on("--only-failures", "Run only examples that failed last time") { options.only_failures = true }
 
         opts.on("--next-failure", "rspec --next-failure: --only-failures --fail-fast --order defined") do

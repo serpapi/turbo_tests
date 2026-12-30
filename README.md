@@ -14,6 +14,7 @@ gem "turbo_tests", group: :test
 bundle exec turbo_tests
 bundle exec turbo_tests -n 8 spec/models spec/requests
 bundle exec turbo_tests -f documentation -f json -o tmp/rspec.json
+bundle exec turbo_tests -r fuubar -f Fuubar --profile 10
 bundle exec turbo_tests --seed 1234 --fail-fast --exit-timeout 30
 bundle exec turbo_tests -- --example "renders"
 ```
@@ -26,7 +27,7 @@ Each worker receives `ENV['TEST_ENV_NUMBER']` (`1`, `2`, `3`, ...; pass `--first
 - `-f`, `--format FORMATTER` / `-o`, `--out FILE` — any built-in or custom RSpec formatter
 - `-r`, `--require PATH` — require a file in the parent process and in every worker (e.g. custom formatter)
 - `-t`, `--tag TAG` — filter by tag
-- `--seed SEED`, `--order TYPE`, `--fail-fast[=N]`, `--profile[=N]`, `--only-failures`, `--next-failure`, `--failure-exit-code CODE`
+- `--seed SEED`, `--order TYPE`, `--fail-fast[=N]`, `--profile[=N]` (single merged top-N across workers), `--only-failures`, `--next-failure`, `--failure-exit-code CODE`
 - `--pattern`, `--exclude-pattern` (RSpec globs such as `'spec/system/**/*_spec.rb'`, not `parallel_tests` regexes), `--default-path`
 - `--group-by runtime|filesize|found`, `--groups N`, `--only-group LIST`
 - `--runtime-log FILE`, `--no-runtime-log`, `--record-runtime`

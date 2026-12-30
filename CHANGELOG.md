@@ -1,10 +1,14 @@
 # Changelog
 
-## Unreleased
+## 3.0.1
+
+### Improvements
+- Live single-bar `Fuubar` output across parallel workers (`turbo_tests -r fuubar -f Fuubar` or `--format Fuubar` in `.rspec` / `.rspec_parallel` / `SPEC_OPTS`), streaming failures and messages in real time without an extra `--dry-run` pass (#23).
+- `--profile[=N]` and `config.profile_examples` merge all workers' timings into one global top-N slowest examples and example groups report (and merge `"profile"` in `-f json -o FILE` reports) instead of printing a separate list per worker (#39).
 
 ### Fixes
-- `-f FORMATTER -o FILE` writes only that formatter's report to `FILE`; other formatters stay on stdout. `json` and JUnit reports from all workers are merged into one valid file.
-- Formatters set in `.rspec_parallel`, `.rspec` or `SPEC_OPTS` are used when `-f` is not given. A formatter in `SPEC_OPTS` no longer makes every worker report as crashed.
+- `-f FORMATTER -o FILE` writes only that formatter's report to `FILE`; other formatters stay on stdout. `json` and JUnit reports from all workers are merged into one valid file (#78).
+- Formatters set in `.rspec_parallel`, `.rspec` or `SPEC_OPTS` are used when `-f` is not given. A formatter in `SPEC_OPTS` no longer makes every worker report as crashed (#45).
 
 ## 3.0.0
 
