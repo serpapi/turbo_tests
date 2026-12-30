@@ -4,6 +4,7 @@ require "fileutils"
 require "rbconfig"
 require "securerandom"
 require "shellwords"
+require "tmpdir"
 
 module TurboTests
   # Single-pool parallel runner: spawns one `rspec` process per static group
@@ -11,7 +12,6 @@ module TurboTests
   # summary counts in the parent, and bounds shutdown with --exit-timeout.
   class Runner
     LIB = File.expand_path("..", __dir__)
-    SUMMARY_FORMATTER = "TurboTests::SummaryFormatter"
     POLL_INTERVAL = 0.05
     DRAIN_GRACE = 1.0
     TERM_GRACE = 5.0
@@ -55,7 +55,6 @@ module TurboTests
       @err = err
       @options.start_time ||= RSpec::Core::Time.now
       @options.workers ||= Options.default_workers
-      @options.formatters = [{name: "progress", outputs: ["-"]}] if @options.formatters.nil? || @options.formatters.empty?
       @own_groups = !self.class.windows? && !tty?
       @io_map = {}
       @slots = []
@@ -70,13 +69,15 @@ module TurboTests
       @signal_reader = nil
       @signal_writer = nil
       @previous_handlers = nil
-      @opened_files = []
     end
 
     def run
       rspec_options = Files.rspec_options(@options.rspec_args)
       entries = Files.resolve(@options)
       @seed = pick_seed(rspec_options)
+      @cli_formatters = !@options.formatters.empty?
+      # A formatter from .rspec_parallel, .rspec or SPEC_OPTS replaces the default one.
+      @options.formatters = [{name: "progress", outputs: ["-"]}] if !@cli_formatters && !rspec_options[:formatters]
       @job_args = build_job_args(rspec_options)
       validate_groups
 
@@ -84,24 +85,27 @@ module TurboTests
       scheduler = Scheduler.new(entries, runtimes, workers: @options.workers, groups: @options.groups,
                                 only_group: @options.only_group, group_by: @options.group_by)
       jobs = scheduler.jobs
-      @stream_direct = jobs.size == 1 && output_files.empty?
+      @stream_direct = jobs.size == 1
+      @parts_dir = Dir.mktmpdir("turbo_tests") if reports.any?(&:last)
 
       first = @options.first_env_number
       env_numbers = (1..jobs.size).map { |i| i == 1 ? first : i.to_s }
       print_banner(jobs.size, scheduler.entries_count, env_numbers)
 
       if jobs.empty?
-        write_all_outputs("\nFinished in 0.0 seconds\n0 examples, 0 failures\n")
+        write_out("\nFinished in 0.0 seconds\n0 examples, 0 failures\n")
+        write_empty_reports
         return 0
       end
 
       status = execute_jobs(jobs, env_numbers)
       print_aggregated_output unless @stream_direct
+      write_reports
       print_failed_groups if @options.print_failed_group
       RuntimeLog.save(RuntimeLog.save_path(@options), @runtimes) unless @options.record_runtime == false || @runtimes.empty?
       status
     ensure
-      close_opened_files
+      FileUtils.rm_rf(@parts_dir) if @parts_dir
     end
 
     private
@@ -142,7 +146,8 @@ module TurboTests
           "RUBYLIB" => rubylib,
           "RUBYOPT" => rubyopt
         }
-        command = base_cmd + @job_args + job.files
+        env["SPEC_OPTS"] = strip_spec_opts_formatters(ENV["SPEC_OPTS"]) if @cli_formatters && ENV["SPEC_OPTS"]
+        command = base_cmd + @job_args + formatter_args(id) + job.files
         command = ["nice"] + command if @options.nice && !self.class.windows?
         spawn_opts = {in: File::NULL, out: out_w, err: :err}
         spawn_opts[:pgroup] = true if @own_groups
@@ -298,55 +303,82 @@ module TurboTests
         buf << "\n" unless text.end_with?("\n")
       end
 
-      examples = @slots.inject(0) { |s, slot| s + (slot.summary ? slot.summary[:examples].to_i : 0) }
-      failures = @slots.inject(0) { |s, slot| s + (slot.summary ? slot.summary[:failures].to_i : 0) }
-      pending = @slots.inject(0) { |s, slot| s + (slot.summary ? slot.summary[:pending].to_i : 0) }
-      errors = @slots.inject(0) { |s, slot| s + (slot.summary ? slot.summary[:errors].to_i : 0) }
+      write_out("#{buf}#{totals}")
+    end
+
+    def totals
+      examples, failures, pending, errors = %i[examples failures pending errors].map do |key|
+        @slots.inject(0) { |sum, slot| sum + (slot.summary ? slot.summary[key].to_i : 0) }
+      end
       elapsed = (RSpec::Core::Time.now - @options.start_time).to_f
       h = RSpec::Core::Formatters::Helpers
 
-      totals = +"#{h.pluralize(examples, "example")}, #{h.pluralize(failures, "failure")}"
-      totals << ", #{pending} pending" if pending > 0
-      totals << ", #{h.pluralize(errors, "error")} occurred outside of examples" if errors > 0
-      totals << ", #{h.pluralize(@worker_errors, "worker error")}" if @worker_errors > 0
-      buf << "\nFinished in #{h.format_duration(elapsed)}\n#{totals}\n"
-
-      write_all_outputs(buf)
+      line = +"#{h.pluralize(examples, "example")}, #{h.pluralize(failures, "failure")}"
+      line << ", #{pending} pending" if pending > 0
+      line << ", #{h.pluralize(errors, "error")} occurred outside of examples" if errors > 0
+      line << ", #{h.pluralize(@worker_errors, "worker error")}" if @worker_errors > 0
+      "\nFinished in #{h.format_duration(elapsed)}\n#{line}\n"
     end
 
-    def write_all_outputs(text)
-      files = output_files
-      if files.empty?
-        write_out(text)
-        return
+    # One [formatter, path] per output; path is nil for $stdout.
+    def reports
+      @reports ||= @options.formatters.flat_map do |f|
+        f[:outputs].uniq.map { |out| [f[:name].to_s, (out unless out == "-")] }
       end
+    end
 
-      files.each do |path|
-        if path == "-"
-          write_out(text)
-        else
-          FileUtils.mkdir_p(File.dirname(path)) unless File.directory?(File.dirname(path))
-          file = File.open(path, "w")
-          @opened_files << file
-          file.write(text)
-          file.flush
+    # Workers write each report to their own part file.
+    def formatter_args(id)
+      reports.each_with_index.flat_map do |(name, path), i|
+        path ? ["--format", name, "--out", part_path(id, i)] : ["--format", name]
+      end
+    end
+
+    def part_path(id, index)
+      File.join(@parts_dir, "#{index}.#{id}")
+    end
+
+    def write_empty_reports
+      reports.each do |name, path|
+        next unless path
+
+        FileUtils.mkdir_p(File.dirname(path))
+        File.binwrite(path, Reports.empty(name))
+      end
+    end
+
+    def write_reports
+      reports.each_with_index do |(_, path), i|
+        next unless path
+
+        parts = @slots.map { |slot| part_path(slot.id, i) }.select { |part| File.file?(part) }
+        if parts.empty?
+          FileUtils.rm_f(path)
+          next
+        end
+
+        raw_parts = parts.map { |part| File.binread(part).force_encoding("UTF-8") }
+        FileUtils.mkdir_p(File.dirname(path))
+        File.binwrite(path, Reports.merge(raw_parts, totals))
+      end
+    end
+
+    def strip_spec_opts_formatters(spec_opts)
+      tokens = self.class.windows? ? spec_opts.to_s.split : Shellwords.split(spec_opts.to_s)
+      kept = []
+      skip_next = false
+      tokens.each do |tok|
+        if skip_next
+          skip_next = false
+        elsif %w[-f --format -o --out].include?(tok)
+          skip_next = true
+        elsif !tok.start_with?("--format=", "--out=")
+          kept << tok
         end
       end
-    end
-
-    def output_files
-      @options.formatters.flat_map { |f| Array(f[:outputs]) }.reject { |o| o == "-" }.uniq
-    end
-
-    def close_opened_files
-      @opened_files.each do |f|
-        begin
-          f.close unless f.closed?
-        rescue IOError, SystemCallError
-          nil
-        end
-      end
-      @opened_files.clear
+      self.class.windows? ? kept.join(" ") : Shellwords.join(kept)
+    rescue ArgumentError
+      spec_opts
     end
 
     def check_deadlines
@@ -516,9 +548,7 @@ module TurboTests
       args.push("--fail-fast=#{@options.fail_fast}") if @options.fail_fast
       args.push("--profile", @options.profile.to_s) if @options.profile
       args.push("--only-failures") if @options.only_failures
-      @options.formatters.each { |f| args.push("--format", f[:name].to_s) }
-      args.push("--require", "turbo_tests/summary_formatter", "--format", SUMMARY_FORMATTER)
-      args
+      args.push("--require", "turbo_tests/summary_formatter")
     end
 
     def build_rubyopt

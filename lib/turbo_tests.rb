@@ -9,6 +9,7 @@ require "turbo_tests/files"
 require "turbo_tests/runtime_log"
 require "turbo_tests/scheduler"
 require "turbo_tests/summary_formatter"
+require "turbo_tests/reports"
 require "turbo_tests/runner"
 
 module TurboTests

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- `-f FORMATTER -o FILE` writes only that formatter's report to `FILE`; other formatters stay on stdout. `json` and JUnit reports from all workers are merged into one valid file.
+- Formatters set in `.rspec_parallel`, `.rspec` or `SPEC_OPTS` are used when `-f` is not given. A formatter in `SPEC_OPTS` no longer makes every worker report as crashed.
+
 ## 3.0.0
 
 ### Breaking changes

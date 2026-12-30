@@ -5,8 +5,8 @@ Gem::Specification.new do |spec|
   spec.version = TurboTests::VERSION
 
   spec.summary = "Run an RSpec suite across parallel worker processes and read it as one rspec run."
-  spec.description = "Runs one rspec process per LPT-balanced group of spec files and replays their results " \
-                     "incrementally through RSpec's own reporter and formatters. Bounds hung worker shutdown " \
+  spec.description = "Runs one rspec process per LPT-balanced group of spec files with RSpec's own formatters " \
+                     "and prints combined totals. Bounds hung worker shutdown " \
                      "with --exit-timeout. Depends on rspec-core only."
   spec.homepage = "https://github.com/serpapi/turbo_tests"
   spec.license = "MIT"

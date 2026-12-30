@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "json"
 require "open3"
 require "tmpdir"
 
@@ -226,6 +227,94 @@ RSpec.describe "turbo_tests black-box CLI and integration" do
         expect(status.exitstatus).to eq(1)
         expect(stdout).to include("load boom")
         expect(stdout).to include("3 examples, 1 failure, 1 pending, 1 error occurred outside of examples")
+      end
+    end
+
+    describe "formatter outputs" do
+      def write_specs(dir)
+        FileUtils.mkdir_p(File.join(dir, "spec"))
+        File.write(File.join(dir, "spec/a_spec.rb"), 'RSpec.describe("a") { it("passes") { print "user output" } }')
+        File.write(File.join(dir, "spec/b_spec.rb"), 'RSpec.describe("b") { it("fails") { expect(1).to eq(2) } }')
+      end
+
+      it "keeps the console formatter on stdout and merges workers into one JSON and one JUnit file" do
+        Dir.mktmpdir do |dir|
+          write_specs(dir)
+          File.write(File.join(dir, "junit_formatter.rb"), <<~'RUBY')
+            class JunitFormatter
+              RSpec::Core::Formatters.register self, :dump_summary
+              def initialize(output); @output = output; end
+              def dump_summary(summary)
+                @output.puts '<?xml version="1.0" encoding="UTF-8"?>'
+                @output.puts "<testsuite name=\"rspec\" tests=\"#{summary.example_count}\" failures=\"#{summary.failure_count}\">"
+                summary.examples.each { |e| @output.puts "  <testcase name=\"#{e.full_description}\"/>" }
+                @output.puts "</testsuite>"
+              end
+            end
+          RUBY
+
+          stdout, _stderr, status = run_cli(
+            "--no-runtime-log", "-n", "2", "-f", "documentation", "-f", "json", "-o", "out/rspec.json",
+            "-r", "./junit_formatter.rb", "-f", "JunitFormatter", "-o", "out/junit.xml",
+            chdir: dir
+          )
+
+          expect(status.exitstatus).to eq(1)
+          expect(stdout).to include("fails (FAILED - 1)", "user output", "2 examples, 1 failure")
+          expect(stdout).not_to include("<testsuite", '"summary_line"')
+
+          json = JSON.parse(File.read(File.join(dir, "out/rspec.json")))
+          expect(json["examples"].map { |e| e["full_description"] }).to contain_exactly("a passes", "b fails")
+          expect(json["summary"]).to include("example_count" => 2, "failure_count" => 1)
+          expect(json["summary_line"]).to eq("2 examples, 1 failure")
+
+          junit = File.read(File.join(dir, "out/junit.xml"))
+          expect(junit).to match(/\A<\?xml[^>]*\?>\s*<testsuites>.*<\/testsuites>\s*\z/m)
+          expect(junit.scan("<?xml").size).to eq(1)
+          expect(junit.scan("<testcase ").size).to eq(2)
+        end
+      end
+
+      it "uses formatters from .rspec_parallel, with per-worker ERB paths, unless -f is given" do
+        Dir.mktmpdir do |dir|
+          write_specs(dir)
+          File.write(File.join(dir, ".rspec_parallel"), <<~'ERB')
+            --format documentation
+            --format json
+            --out out/rspec<%= ENV["TEST_ENV_NUMBER"] %>.json
+          ERB
+
+          stdout, _stderr, status = run_cli("--no-runtime-log", "-n", "2", chdir: dir)
+
+          expect(status.exitstatus).to eq(1)
+          expect(stdout).to include("fails (FAILED - 1)", "2 examples, 1 failure")
+          reports = %w[1 2].map { |n| JSON.parse(File.read(File.join(dir, "out/rspec#{n}.json"))) }
+          expect(reports.map { |r| r["summary"]["example_count"] }).to eq([1, 1])
+
+          stdout, = run_cli("--no-runtime-log", "-n", "2", "-f", "progress", chdir: dir)
+          expect(stdout).not_to include("fails (FAILED - 1)")
+        end
+      end
+
+      it "still reads worker results when SPEC_OPTS sets a formatter and lets explicit -f/-o win" do
+        Dir.mktmpdir do |dir|
+          write_specs(dir)
+
+          stdout, stderr, = run_cli("--no-runtime-log", "-n", "2", chdir: dir, env: {"SPEC_OPTS" => "--format documentation"})
+
+          expect(stdout).to include("fails (FAILED - 1)", "2 examples, 1 failure")
+          expect(stdout + stderr).not_to include("before finishing", "worker error")
+
+          File.write(File.join(dir, "out.json"), "stale")
+          run_cli(
+            "--no-runtime-log", "-n", "2", "-f", "json", "-o", "out.json",
+            chdir: dir, env: {"SPEC_OPTS" => "--format documentation --warnings"}
+          )
+          expect(JSON.parse(File.read(File.join(dir, "out.json")))["summary"]["example_count"]).to eq(2)
+
+          run_cli("--no-runtime-log", "--pattern", "spec/none_*.rb", "-f", "json", "-o", "out.json", chdir: dir)
+          expect(JSON.parse(File.read(File.join(dir, "out.json")))["summary"]["example_count"]).to eq(0)
+        end
       end
     end
   end
