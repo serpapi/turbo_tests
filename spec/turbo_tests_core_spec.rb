@@ -316,6 +316,171 @@ RSpec.describe "turbo_tests black-box CLI and integration" do
           expect(JSON.parse(File.read(File.join(dir, "out.json")))["summary"]["example_count"]).to eq(0)
         end
       end
+
+      it "merges --profile and config.profile_examples into one global top-N across workers (#39)" do
+        Dir.mktmpdir do |dir|
+          FileUtils.mkdir_p(File.join(dir, "spec"))
+          File.write(File.join(dir, "spec/a_spec.rb"), <<~RUBY)
+            RSpec.describe("GroupA") do
+              it("slowest a") { sleep 0.12 }
+              it("fast a") { expect(1).to eq(1) }
+            end
+          RUBY
+          File.write(File.join(dir, "spec/b_spec.rb"), <<~RUBY)
+            RSpec.describe("GroupB") do
+              it("second slowest b") { sleep 0.06 }
+              it("fast b") { expect(2).to eq(2) }
+            end
+          RUBY
+
+          # Space-separated `--profile 3` with 2 examples per worker keeps all 3 examples + both groups in stdout & JSON
+          stdout, _stderr, status = run_cli(
+            "--no-runtime-log", "-n", "2", "--profile", "3", "-f", "progress", "-f", "json", "-o", "out/rspec.json",
+            "spec", chdir: dir
+          )
+
+          expect(status.exitstatus).to eq(0)
+          expect(stdout.scan(/Top \d+ slowest examples/).size).to eq(1)
+          expect(stdout.scan(/Top \d+ slowest example groups/).size).to eq(1)
+          expect(stdout).to match(/Top 3 slowest examples.*GroupA slowest a.*GroupB second slowest b/m)
+
+          json = JSON.parse(File.read(File.join(dir, "out/rspec.json")))
+          expect(json["profile"]["examples"].size).to eq(3)
+          expect(json["profile"]["examples"].first(2).map { |e| e["full_description"] })
+            .to eq(["GroupA slowest a", "GroupB second slowest b"])
+          expect(json["profile"]["groups"].map { |g| g["description"] }).to contain_exactly("GroupA", "GroupB")
+
+          # Also works when enabled via RSpec.configure { |c| c.profile_examples = 1 } without CLI --profile
+          File.write(File.join(dir, "spec/profile_helper.rb"), "RSpec.configure { |c| c.profile_examples = 1 }\n")
+          stdout2, _stderr2, status2 = run_cli(
+            "--no-runtime-log", "-n", "2", "-r", "./spec/profile_helper.rb", chdir: dir
+          )
+          expect(status2.exitstatus).to eq(0)
+          expect(stdout2.scan(/Top \d+ slowest examples/).size).to eq(1)
+          expect(stdout2).to include("Top 1 slowest examples", "GroupA slowest a")
+          expect(stdout2).not_to include("GroupB second slowest b")
+        end
+      end
+
+      it "drives a single live Fuubar bar in the parent with renumbered failures, pending, and seed (#23)" do
+        Dir.mktmpdir do |dir|
+          FileUtils.mkdir_p(File.join(dir, "spec"))
+          File.write(File.join(dir, "fuubar_shim.rb"), <<~'RUBY')
+            require "rspec/core/formatters/base_text_formatter"
+            class Fuubar < RSpec::Core::Formatters::BaseTextFormatter
+              RSpec::Core::Formatters.register self, :start, :example_passed, :example_pending, :example_failed, :message, :close
+              FakeBar = Struct.new(:progress, :total, :output) do
+                def stopped?; @stopped || progress == total; end
+                def stop; @stopped = true; output.puts "BAR #{progress}/#{total}"; end
+                def increment
+                  self.progress += 1
+                  output.print "\r#{progress}/#{total}" if output.respond_to?(:tty?) && output.tty?
+                  output.puts "\nBAR #{progress}/#{total}" if progress == total
+                end
+              end
+              attr_accessor :progress, :passed_count, :pending_count, :failed_count
+              def initialize(output)
+                super
+                @passed_count = @pending_count = @failed_count = 0
+              end
+              def start(notification)
+                @progress = FakeBar.new(0, notification.count, output)
+                output.puts "START #{notification.count}"
+              end
+              def example_passed(_n); @passed_count += 1; @progress.increment; end
+              def example_pending(_n); @pending_count += 1; @progress.increment; end
+              def example_failed(n)
+                @failed_count += 1
+                output.puts n.fully_formatted(@failed_count)
+                @progress.increment
+              end
+              def message(n); output.puts "MSG #{n.message}"; end
+              def close(_n); output.puts "CLOSED #{@passed_count}/#{@pending_count}/#{@failed_count}"; end
+            end
+          RUBY
+          File.write(File.join(dir, "spec/a_spec.rb"), <<~RUBY)
+            RSpec.describe("A") do
+              it("passes") { expect(1).to eq(1) }
+              it("fails a") { expect("a").to eq("b") }
+              xit("pend a") {}
+            end
+          RUBY
+          File.write(File.join(dir, "spec/b_spec.rb"), <<~RUBY)
+            RSpec.describe("B") do
+              it("passes") { RSpec.configuration.reporter.message("live note"); expect(2).to eq(2) }
+              it("fails b") { expect("c").to eq("d") }
+              xit("pend b") {}
+            end
+          RUBY
+
+          stdout, _stderr, status = run_cli(
+            "--no-runtime-log", "-n", "2", "--seed", "4242",
+            "-r", "./fuubar_shim.rb", "-f", "Fuubar", "-f", "json", "-o", "out/rspec.json",
+            "--", "--color",
+            chdir: dir
+          )
+
+          expect(status.exitstatus).to eq(1)
+          expect(stdout.scan(/^START \d+/).size).to eq(1)
+          expect(stdout).to include("START 6", "MSG live note", "BAR 6/6", "CLOSED 2/2/2")
+          stripped = stdout.gsub(/\e\[[0-9;]*m/, "")
+          expect(stripped).to include("  1) A fails a", "  2) B fails b").or include("  1) B fails b", "  2) A fails a")
+          expect(stripped.scan(/Pending:/).size).to eq(1)
+          expect(stripped).to include("  1) A pend a", "  2) B pend b").or include("  1) B pend b", "  2) A pend a")
+          expect(stripped.scan(/Failed examples:/).size).to eq(1)
+          expect(stripped).to include("rspec ./spec/a_spec.rb:", "rspec ./spec/b_spec.rb:")
+          expect(stripped).to include("6 examples, 2 failures, 2 pending")
+          expect(stripped.scan(/Randomized with seed 4242/).size).to eq(1)
+          expect(JSON.parse(File.read(File.join(dir, "out/rspec.json")))["summary"]["example_count"]).to eq(6)
+
+          # Also activates when --format Fuubar + per-worker ERB --out come from .rspec_parallel
+          File.write(File.join(dir, ".rspec_parallel"), <<~'ERB')
+            --require ./fuubar_shim.rb
+            --format Fuubar
+            --format json
+            --out out/w<%= ENV["TEST_ENV_NUMBER"] %>.json
+          ERB
+          stdout2, = run_cli("--no-runtime-log", "-n", "2", chdir: dir)
+          expect(stdout2.scan(/^START \d+/).size).to eq(1)
+          expect(stdout2).to include("START 6", "BAR 6/6")
+          expect(%w[1 2].map { |n| JSON.parse(File.read(File.join(dir, "out/w#{n}.json")))["summary"]["example_count"] })
+            .to eq([3, 3])
+        end
+      end
+
+      it "streams live Fuubar progress updates over a real PTY before workers finish (#23)", :posix do
+        require "pty"
+        Dir.mktmpdir do |dir|
+          FileUtils.mkdir_p(File.join(dir, "spec"))
+          File.write(File.join(dir, "fuubar_pty.rb"), <<~'RUBY')
+            require "rspec/core/formatters/base_text_formatter"
+            class Fuubar < RSpec::Core::Formatters::BaseTextFormatter
+              RSpec::Core::Formatters.register self, :start, :example_passed, :close
+              def start(n); @n = 0; @tot = n.count; output.print "LIVE 0/#{@tot}\r"; output.flush; end
+              def example_passed(_); @n += 1; output.print "LIVE #{@n}/#{@tot}\r"; output.flush; end
+              def close(_); output.puts "\nDONE #{@n}/#{@tot}"; output.flush; end
+            end
+          RUBY
+          File.write(File.join(dir, "spec/a_spec.rb"), 'RSpec.describe("A") { it("fast") { expect(1).to eq(1) }; it("slow") { sleep 0.25 } }')
+          File.write(File.join(dir, "spec/b_spec.rb"), 'RSpec.describe("B") { it("mid") { sleep 0.1 } }')
+
+          chunks = []
+          PTY.spawn({"BUNDLE_GEMFILE" => ENV["BUNDLE_GEMFILE"]}, "bundle", "exec", RbConfig.ruby, bin,
+                    "--no-runtime-log", "-n", "2", "-r", "./fuubar_pty.rb", "-f", "Fuubar", chdir: dir) do |r, _w, pid|
+            begin
+              while (c = r.readpartial(1024)); chunks << [Process.clock_gettime(Process::CLOCK_MONOTONIC), c]; end
+            rescue EOFError, Errno::EIO
+              nil
+            end
+            Process.wait2(pid)
+          end
+          joined = chunks.map(&:last).join
+          expect(joined).to include("LIVE 0/3", "LIVE 1/3", "DONE 3/3", "3 examples, 0 failures")
+          t_tick = chunks.detect { |_, c| c.include?("LIVE 1/3") }[0]
+          t_done = chunks.detect { |_, c| c.include?("DONE 3/3") }[0]
+          expect(t_tick).to be < (t_done - 0.08)
+        end
+      end
     end
   end
 

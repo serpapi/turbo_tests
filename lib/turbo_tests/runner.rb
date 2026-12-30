@@ -21,7 +21,7 @@ module TurboTests
     Slot = Struct.new(
       :id, :job, :pid, :pgid, :io, :buffer, :reader, :env_number, :command,
       :started_at, :rspec_closed, :exit_info, :exit_finalized, :deadline, :deadline_kind,
-      :drain_deadline, :hung, :crashed, :summary, :output
+      :drain_deadline, :hung, :crashed, :summary, :profile, :live_started, :output
     )
 
     def self.run(opts = {})
@@ -72,13 +72,13 @@ module TurboTests
     end
 
     def run
-      rspec_options = Files.rspec_options(@options.rspec_args)
+      @rspec_options = Files.rspec_options(@options.rspec_args)
       entries = Files.resolve(@options)
-      @seed = pick_seed(rspec_options)
+      @seed = pick_seed(@rspec_options)
       @cli_formatters = !@options.formatters.empty?
       # A formatter from .rspec_parallel, .rspec or SPEC_OPTS replaces the default one.
-      @options.formatters = [{name: "progress", outputs: ["-"]}] if !@cli_formatters && !rspec_options[:formatters]
-      @job_args = build_job_args(rspec_options)
+      @options.formatters = [{name: "progress", outputs: ["-"]}] if !@cli_formatters && !@rspec_options[:formatters]
+      @job_args = build_job_args(@rspec_options)
       validate_groups
 
       runtimes = RuntimeLog.load(RuntimeLog.candidates(@options))
@@ -86,6 +86,7 @@ module TurboTests
                                 only_group: @options.only_group, group_by: @options.group_by)
       jobs = scheduler.jobs
       @stream_direct = jobs.size == 1
+      setup_live_fuubar(jobs.size)
       @parts_dir = Dir.mktmpdir("turbo_tests") if reports.any?(&:last)
 
       first = @options.first_env_number
@@ -146,6 +147,9 @@ module TurboTests
           "RUBYLIB" => rubylib,
           "RUBYOPT" => rubyopt
         }
+        env["TURBO_TESTS_MERGE_PROFILE"] = "1" unless @stream_direct
+        env["TURBO_TESTS_LIVE_FUUBAR"] = "1" if @live_fuubar
+        env["TURBO_TESTS_COLOR"] = "1" if @live_fuubar && color_enabled?
         env["SPEC_OPTS"] = strip_spec_opts_formatters(ENV["SPEC_OPTS"]) if @cli_formatters && ENV["SPEC_OPTS"]
         command = base_cmd + @job_args + formatter_args(id) + job.files
         command = ["nice"] + command if @options.nice && !self.class.windows?
@@ -153,7 +157,7 @@ module TurboTests
         spawn_opts[:pgroup] = true if @own_groups
 
         slot = Slot.new(id, job, nil, nil, out_r, Protocol::LineBuffer.new, Protocol::Reader.new(prefix),
-                        env_num, command, monotonic, false, nil, false, nil, nil, nil, false, false, nil, "".b)
+                        env_num, command, monotonic, false, nil, false, nil, nil, nil, false, false, nil, nil, false, "".b)
         begin
           pid = Process.spawn(env, *command, spawn_opts)
           slot.pid = pid
@@ -165,6 +169,7 @@ module TurboTests
           slot.exit_info = :spawn_error
           slot.exit_finalized = true
           slot.crashed = true
+          @live_fuubar.worker_exited(slot) if @live_fuubar
           @worker_errors += 1
           @err.puts "turbo_tests: could not start rspec: #{e.class}: #{e.message}"
           @exit_codes << 1
@@ -238,9 +243,13 @@ module TurboTests
       case row[:type].to_s
       when "summary"
         slot.summary = row
+      when "profile"
+        slot.profile = row
       when "close"
         slot.rspec_closed = true
         start_exit_deadline(slot) unless slot.exit_info
+      else
+        @live_fuubar.handle_row(slot, row) if @live_fuubar
       end
     end
 
@@ -271,6 +280,7 @@ module TurboTests
 
       slot.exit_finalized = true
       slot.drain_deadline = nil
+      @live_fuubar.worker_exited(slot) if @live_fuubar
       status = slot.exit_info
       code = status.respond_to?(:exitstatus) ? status.exitstatus : nil
       sig = status.respond_to?(:termsig) ? status.termsig : nil
@@ -294,6 +304,7 @@ module TurboTests
     end
 
     def print_aggregated_output
+      pending_block = @live_fuubar ? @live_fuubar.finish : ""
       buf = +""
       @slots.each do |slot|
         next if slot.output.empty?
@@ -302,8 +313,15 @@ module TurboTests
         buf << text
         buf << "\n" unless text.end_with?("\n")
       end
+      buf << pending_block
+      buf << merged_profile
+      buf << totals
+      if @live_fuubar
+        buf << @live_fuubar.rerun_footer
+        buf << @live_fuubar.seed_footer
+      end
 
-      write_out("#{buf}#{totals}")
+      write_out(buf)
     end
 
     def totals
@@ -330,8 +348,60 @@ module TurboTests
     # Workers write each report to their own part file.
     def formatter_args(id)
       reports.each_with_index.flat_map do |(name, path), i|
-        path ? ["--format", name, "--out", part_path(id, i)] : ["--format", name]
+        if path
+          ["--format", name, "--out", part_path(id, i)]
+        elsif @live_fuubar && LiveFuubar.match?(name)
+          ["--format", "TurboTests::LiveFormatter"]
+        else
+          ["--format", name]
+        end
       end
+    end
+
+    def setup_live_fuubar(job_count)
+      return if @stream_direct || job_count <= 1
+
+      stdout_fmts = if @cli_formatters
+        reports.select { |_, path| path.nil? }.map(&:first)
+      else
+        Array(@rspec_options[:formatters]).select { |_, out| out.nil? || out == "-" }.map(&:first)
+      end
+      return unless stdout_fmts.any? && stdout_fmts.all? { |name| LiveFuubar.match?(name) }
+
+      @live_fuubar = LiveFuubar.new(@out, job_count, @rspec_options)
+    end
+
+    def merged_profile
+      profiles = @slots.map(&:profile).compact
+      return "" if profiles.empty? || stdout_json_only?
+      # Mute profile if any finished worker muted its own profile (e.g. --fail-fast in CLI, .rspec, or spec_helper).
+      return "" if @slots.any? { |s| s.summary && !s.profile }
+
+      Reports.format_profile(profiles, bold: color_enabled?)
+    end
+
+    def stdout_json_only?
+      stdout_fmts = if @cli_formatters
+        reports.select { |_, path| path.nil? }.map(&:first)
+      else
+        Array(@rspec_options[:formatters]).select { |_, out| out.nil? || out == "-" }.map(&:first)
+      end
+      !stdout_fmts.empty? && stdout_fmts.all? { |n| %w[json j].include?(n.to_s) }
+    end
+
+    def color_enabled?
+      mode = @rspec_options[:color_mode]
+      return true if mode == :on
+      return false if mode == :off
+      return @rspec_options[:color] ? true : false if @rspec_options.key?(:color) && !mode
+
+      out_tty? || !@rspec_options[:tty].nil? && @rspec_options[:tty]
+    end
+
+    def out_tty?
+      @out.respond_to?(:tty?) && @out.tty? ? true : false
+    rescue IOError
+      false
     end
 
     def part_path(id, index)
@@ -358,8 +428,9 @@ module TurboTests
         end
 
         raw_parts = parts.map { |part| File.binread(part).force_encoding("UTF-8") }
+        collected = @slots.any? { |s| s.summary && !s.profile } ? [] : @slots.map(&:profile).compact
         FileUtils.mkdir_p(File.dirname(path))
-        File.binwrite(path, Reports.merge(raw_parts, totals))
+        File.binwrite(path, Reports.merge(raw_parts, totals, collected))
       end
     end
 
