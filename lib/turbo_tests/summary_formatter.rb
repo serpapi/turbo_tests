@@ -18,6 +18,11 @@ end
 RSpec::Core::Runner.singleton_class.prepend(RSpecExt)
 
 module TurboTests
+  WORKER_PREFIX = ENV.delete(Protocol::PREFIX_ENV)
+  WORKER_COLOR = ENV.delete("TURBO_TESTS_COLOR") == "1"
+  WORKER_LIVE_FUUBAR = ENV.delete("TURBO_TESTS_LIVE_FUUBAR") == "1"
+  WORKER_MERGE_PROFILE = ENV.delete("TURBO_TESTS_MERGE_PROFILE") == "1"
+
   # Tiny worker-side RSpec formatter: emits only one summary row + close row
   # per worker so RSpec's own chosen formatter renders all real output natively.
   class SummaryFormatter
@@ -25,7 +30,7 @@ module TurboTests
 
     def initialize(output)
       @output = output
-      @prefix = ENV[Protocol::PREFIX_ENV].to_s
+      @prefix = WORKER_PREFIX.to_s
       @file_times = Hash.new(0.0)
       @group_starts = {}
     end
@@ -79,7 +84,7 @@ module TurboTests
 
     def initialize(output)
       @output = output
-      @prefix = ENV[Protocol::PREFIX_ENV].to_s
+      @prefix = WORKER_PREFIX.to_s
     end
 
     def dump_profile(profile)
@@ -135,7 +140,7 @@ module TurboTests
 
     def initialize(output)
       super
-      @prefix = ENV[Protocol::PREFIX_ENV].to_s
+      @prefix = WORKER_PREFIX.to_s
       @passed = 0
       @pending = 0
       @last_tick = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -238,8 +243,8 @@ module TurboTests
   end
 end
 
-if ENV[TurboTests::Protocol::PREFIX_ENV]
-  if ENV["TURBO_TESTS_COLOR"] == "1"
+if TurboTests::WORKER_PREFIX
+  if TurboTests::WORKER_COLOR
     if RSpec.configuration.respond_to?(:color_mode=)
       RSpec.configuration.color_mode = :on
     else
@@ -247,7 +252,7 @@ if ENV[TurboTests::Protocol::PREFIX_ENV]
       RSpec.configuration.color = true
     end
   end
-  if ENV["TURBO_TESTS_LIVE_FUUBAR"] == "1"
+  if TurboTests::WORKER_LIVE_FUUBAR
     begin
       require "fuubar" unless defined?(::Fuubar)
     rescue LoadError
@@ -257,5 +262,5 @@ if ENV[TurboTests::Protocol::PREFIX_ENV]
   end
   # Added here, not with --format: SPEC_OPTS formatters replace --format ones.
   RSpec.configuration.add_formatter(TurboTests::SummaryFormatter)
-  RSpec.configuration.add_formatter(TurboTests::ProfileCollector) if ENV["TURBO_TESTS_MERGE_PROFILE"] == "1"
+  RSpec.configuration.add_formatter(TurboTests::ProfileCollector) if TurboTests::WORKER_MERGE_PROFILE
 end

@@ -160,7 +160,9 @@ module TurboTests
       return if delta <= 0
 
       bar = @formatter.respond_to?(:progress) ? @formatter.progress : nil
-      if bar && @formatter.respond_to?(:passed_count=) && @formatter.respond_to?(:pending_count=)
+      fast_counts = bar && @formatter.respond_to?(:passed_count=) && @formatter.respond_to?(:pending_count=) &&
+                    @formatter.passed_count.is_a?(Integer) && @formatter.pending_count.is_a?(Integer)
+      if fast_counts
         target = bar.progress + delta
         bar.total = target if bar.total && target > bar.total
         if pending > 0

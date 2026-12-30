@@ -465,7 +465,8 @@ RSpec.describe "turbo_tests black-box CLI and integration" do
           File.write(File.join(dir, "spec/b_spec.rb"), 'RSpec.describe("B") { it("mid") { sleep 0.1 } }')
 
           chunks = []
-          PTY.spawn({"BUNDLE_GEMFILE" => ENV["BUNDLE_GEMFILE"]}, "bundle", "exec", RbConfig.ruby, bin,
+          gemfile = ENV["BUNDLE_GEMFILE"] || File.expand_path("../Gemfile", __dir__)
+          PTY.spawn({"BUNDLE_GEMFILE" => gemfile}, "bundle", "exec", RbConfig.ruby, bin,
                     "--no-runtime-log", "-n", "2", "-r", "./fuubar_pty.rb", "-f", "Fuubar", chdir: dir) do |r, _w, pid|
             begin
               while (c = r.readpartial(1024)); chunks << [Process.clock_gettime(Process::CLOCK_MONOTONIC), c]; end
