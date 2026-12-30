@@ -72,3 +72,6 @@ module TurboTests
     end
   end
 end
+
+# Added here, not with --format: SPEC_OPTS formatters replace --format ones.
+RSpec.configuration.add_formatter(TurboTests::SummaryFormatter) if ENV[TurboTests::Protocol::PREFIX_ENV]

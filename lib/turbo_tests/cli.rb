@@ -157,7 +157,6 @@ module TurboTests
     end
 
     def finalize_formatters(options)
-      options.formatters << {name: "progress", outputs: []} if options.formatters.empty?
       options.formatters.each { |f| f[:outputs] << "-" if f[:outputs].empty? }
     end
   end
